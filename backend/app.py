@@ -3,7 +3,7 @@ from flask_cors import CORS
 import io
 import os
 import requests
-from ai_engine import solve_questions, generate_cover_letter, map_fields_fallback, parse_resume_pdf, evaluate_ats_score, generate_mock_questions, grade_mock_answer, suggest_buddy_answer, generate_career_template, generate_tailored_resume, generate_voice_interview_turn, evaluate_voice_interview, enhance_section
+from ai_engine import solve_questions, generate_cover_letter, map_fields_fallback, parse_resume_file, evaluate_ats_score, generate_mock_questions, grade_mock_answer, suggest_buddy_answer, generate_career_template, generate_tailored_resume, generate_voice_interview_turn, evaluate_voice_interview, enhance_section
 from automation_engine import submit_application_headless
 from scraper import scrape_linkedin_jobs, scrape_indeed_jobs
 import huggingface_engine
@@ -422,7 +422,6 @@ def api_generate_latex_tex():
 @app.route('/api/parse-resume', methods=['POST'])
 def api_parse_resume():
     api_key = request.headers.get('X-Gemini-Key') or request.form.get('apiKey')
-    hf_key = request.headers.get('X-HuggingFace-Key') or request.form.get('hfApiKey')
     
     if 'file' not in request.files:
         return jsonify({"error": "No file uploaded"}), 400
@@ -430,16 +429,36 @@ def api_parse_resume():
     file = request.files['file']
     if file.filename == '':
         return jsonify({"error": "No selected file"}), 400
-    
-    if not file.filename.lower().endswith('.pdf'):
-        return jsonify({"error": "Only PDF files are supported"}), 400
+
+    filename = file.filename.lower()
+    if not (filename.endswith('.pdf') or filename.endswith('.docx')):
+        return jsonify({"error": "Only PDF and DOCX files are supported"}), 400
 
     try:
-        pdf_bytes = file.read()
-        parsed_data = parse_resume_pdf(api_key, pdf_bytes, hf_key=hf_key)
+        file_bytes = file.read()
+        parsed_data = parse_resume_file(api_key, file_bytes, filename)
         return jsonify(parsed_data), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/scrape-url', methods=['POST'])
+def api_scrape_url():
+    api_key = request.headers.get('X-Gemini-Key') or (request.json or {}).get('apiKey')
+    data = request.json or {}
+    url = data.get('url', '').strip()
+    
+    if not url:
+        return jsonify({"error": "Please provide a valid URL to scrape."}), 400
+
+    try:
+        import agentic_scraper
+        result = agentic_scraper.genspark_scrape_url(url, api_key=api_key)
+        return jsonify(result), 200
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"error": f"Failed to scrape URL: {str(e)}"}), 500
 
 @app.route('/api/ats-score', methods=['POST'])
 def api_ats_score():
@@ -584,14 +603,12 @@ def api_career_write():
 
 @app.route('/api/auto-apply/submit', methods=['POST'])
 def api_auto_apply_submit():
-    api_key = request.headers.get('X-Gemini-Key') or request.json.get('apiKey')
+    api_key = request.headers.get('X-Gemini-Key') or request.json.get('apiKey') or os.environ.get('GEMINI_API_KEY', '')
     data = request.json or {}
     resume_data = data.get('resumeData', {})
     job_url = data.get('jobUrl', '')
     mode = data.get('mode', 'hybrid')
 
-    if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
     if not job_url:
         return jsonify({"error": "Missing jobUrl"}), 400
 

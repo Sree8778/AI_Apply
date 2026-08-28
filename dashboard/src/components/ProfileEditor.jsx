@@ -617,23 +617,23 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
     return resumeData
       ? {
           personal: {
-            name: ((p1 = resumeData.personal) == null ? void 0 : p1.name) || "",
+            name: ((p1 = resumeData.personal) == null ? void 0 : p1.name) || resumeData.fullName || resumeData.name || "",
             email:
-              ((p2 = resumeData.personal) == null ? void 0 : p2.email) || "",
+              ((p2 = resumeData.personal) == null ? void 0 : p2.email) || resumeData.email || "",
             phone:
-              ((p3 = resumeData.personal) == null ? void 0 : p3.phone) || "",
+              ((p3 = resumeData.personal) == null ? void 0 : p3.phone) || resumeData.phone || "",
             location:
-              ((p4 = resumeData.personal) == null ? void 0 : p4.location) || "",
+              ((p4 = resumeData.personal) == null ? void 0 : p4.location) || resumeData.location || resumeData.address || "",
             legalStatus:
-              ((p5 = resumeData.personal) == null ? void 0 : p5.legalStatus) ||
+              ((p5 = resumeData.personal) == null ? void 0 : p5.legalStatus) || resumeData.legalStatus ||
               "Prefer not to say",
             linkedin:
-              ((p6 = resumeData.personal) == null ? void 0 : p6.linkedin) || "",
+              ((p6 = resumeData.personal) == null ? void 0 : p6.linkedin) || resumeData.linkedin || "",
             github:
-              ((p7 = resumeData.personal) == null ? void 0 : p7.github) || "",
+              ((p7 = resumeData.personal) == null ? void 0 : p7.github) || resumeData.github || "",
             website:
-              ((p8 = resumeData.personal) == null ? void 0 : p8.website) || "",
-            linkDisplayFormat: resumeData.personal?.linkDisplayFormat || "clean",
+              ((p8 = resumeData.personal) == null ? void 0 : p8.website) || resumeData.website || "",
+            linkDisplayFormat: resumeData.personal?.linkDisplayFormat || resumeData.linkDisplayFormat || "clean",
           },
           summary: resumeData.summary || "",
           experience: (resumeData.work_history || []).map((d, p) => ({
@@ -683,20 +683,7 @@ function ProfileEditor({ profile: profile, onProfileUpdate: onProfileUpdate, onE
     );
   useEffect(() => {
     if (profile) {
-      const E = resumeDataToProfileEditorState(profile);
-      setFormData((S) => {
-        var w, k, N, K;
-        return JSON.stringify(S == null ? void 0 : S.personal) !==
-          JSON.stringify(E.personal) ||
-          ((w = S == null ? void 0 : S.experience) == null
-            ? void 0
-            : w.length) !== ((k = E.experience) == null ? void 0 : k.length) ||
-          ((N = S == null ? void 0 : S.projects) == null
-            ? void 0
-            : N.length) !== ((K = E.projects) == null ? void 0 : K.length)
-          ? E
-          : S;
-      });
+      setFormData(resumeDataToProfileEditorState(profile));
     }
   }, [profile]);
   const commitChange = (E) => {

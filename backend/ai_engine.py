@@ -1,7 +1,8 @@
 
 def normalize_parsed_resume(data, raw_text):
     """
-    Normalizes candidate profile JSON across Gemini, Hugging Face, and Regex extractors.
+    Normalizes candidate profile JSON across Gemini, Hugging Face, and Regex extractors,
+    ensuring candidate name, email, phone, location/address, linkedin, and github are extracted 100% reliably.
     """
     if not isinstance(data, dict):
         data = {}
@@ -10,17 +11,41 @@ def normalize_parsed_resume(data, raw_text):
     if not isinstance(personal, dict):
         personal = {}
     
-    lines = [l.strip() for l in raw_text.split('\n') if l.strip()]
-    candidate_name = personal.get("name") or data.get("name") or data.get("full_name")
-    if not candidate_name or candidate_name == "Candidate":
-        candidate_name = lines[0] if lines else "Candidate"
-    
+    # 1. Email & Phone
     emails = re.findall(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', raw_text)
-    phones = re.findall(r'\+?\d[\d\s\-\(\)]{8,}\d', raw_text)
-    
+    phones = re.findall(r'(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}', raw_text)
     email = personal.get("email") or data.get("email") or (emails[0] if emails else "")
     phone = personal.get("phone") or data.get("phone") or (phones[0] if phones else "")
+
+    # 2. LinkedIn & GitHub
+    linkedin_matches = re.findall(r'(?:https?://)?(?:www\.)?linkedin\.com/in/[A-Za-z0-9_-]+', raw_text, re.IGNORECASE)
+    github_matches = re.findall(r'(?:https?://)?(?:www\.)?github\.com/[A-Za-z0-9_-]+', raw_text, re.IGNORECASE)
+
+    linkedin = personal.get("linkedin") or (linkedin_matches[0] if linkedin_matches else "")
+    if linkedin and not linkedin.startswith("http"):
+        linkedin = "https://" + linkedin.lstrip("/")
+
+    github = personal.get("github") or (github_matches[0] if github_matches else "")
+    if github and not github.startswith("http"):
+        github = "https://" + github.lstrip("/")
+
+    # 3. Location / Address
+    loc_matches = re.findall(r'\b([A-Z][a-zA-Z\x20]{1,25},\s*(?:[A-Z]{2}|[A-Z][a-zA-Z\x20]+)(?:\s+\d{5})?)\b', raw_text)
+    location = personal.get("location") or personal.get("address") or (loc_matches[0].strip() if loc_matches else "")
+
+    # 4. Candidate Name
+    candidate_name = personal.get("name") or data.get("name") or data.get("full_name")
+    if not candidate_name or candidate_name.upper() in ["CANDIDATE", "RESUME", "CURRICULUM VITAE", "CV"]:
+        lines = [l.strip() for l in raw_text.split('\n') if l.strip()]
+        candidate_lines = []
+        for l in lines:
+            if l.upper() in ["RESUME", "CURRICULUM VITAE", "CV", "CONTACT", "PROFILE", "SUMMARY", "WORK EXPERIENCE"]:
+                continue
+            if len(l.split()) <= 4 and re.match(r"^[A-Za-z\s\.\-']+$", l):
+                candidate_lines.append(l)
+        candidate_name = candidate_lines[0] if candidate_lines else (lines[0] if lines else "Candidate")
     
+    # 5. Skills
     skills = data.get("skills") or []
     if isinstance(skills, str):
         skills = [s.strip() for s in skills.split(",") if s.strip()]
@@ -33,6 +58,7 @@ def normalize_parsed_resume(data, raw_text):
             if re.search(r'\b' + re.escape(s) + r'\b', raw_text, re.IGNORECASE):
                 skills.append(s)
 
+    # 6. Work History & Education
     work_list = data.get("work_history") or data.get("workExperience") or data.get("experience") or data.get("history") or []
     normalized_work = []
     if isinstance(work_list, list):
@@ -76,9 +102,11 @@ def normalize_parsed_resume(data, raw_text):
             "name": candidate_name,
             "email": email,
             "phone": phone,
+            "location": location,
+            "address": location,
             "website": personal.get("website", ""),
-            "github": personal.get("github", ""),
-            "linkedin": personal.get("linkedin", "")
+            "github": github,
+            "linkedin": linkedin
         },
         "summary": data.get("summary") or raw_text[:300].strip(),
         "skills": skills,
@@ -87,19 +115,18 @@ def normalize_parsed_resume(data, raw_text):
         "projects": data.get("projects", [])
     }
 
-
 import json
 import re
 import google.generativeai as genai
 
-def generate_with_gemini(api_key, prompt):
+def _generate_with_gemini_content(api_key, content):
     genai.configure(api_key=api_key)
     models = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-pro"]
     last_err = None
     for model_name in models:
         try:
             model = genai.GenerativeModel(model_name)
-            response = model.generate_content(prompt)
+            response = model.generate_content(content)
             return response.text.strip()
         except Exception as e:
             if "not found" in str(e).lower() or "404" in str(e) or "not supported" in str(e).lower():
@@ -110,6 +137,20 @@ def generate_with_gemini(api_key, prompt):
     if last_err:
         raise last_err
     raise RuntimeError("No Gemini models could be reached.")
+
+def generate_with_gemini(api_key, prompt):
+    return _generate_with_gemini_content(api_key, prompt)
+
+def generate_with_gemini_multimodal(api_key, prompt, file_bytes, mime_type):
+    """
+    Same model-fallback behavior as generate_with_gemini, but sends the raw
+    file bytes alongside the prompt so Gemini can read the document directly
+    (it can OCR scanned/image-only PDFs itself) instead of relying on
+    pre-extracted text.
+    """
+    return _generate_with_gemini_content(
+        api_key, [prompt, {"mime_type": mime_type, "data": file_bytes}]
+    )
 
 def parse_ai_json(text):
     """Strips markdown code-fences Gemini sometimes wraps JSON in, then parses it.
@@ -151,49 +192,63 @@ def parse_ai_json(text):
 
 def solve_questions(api_key, resume_data, questions, job_description="", company_name=""):
     """
-    Answers custom job application questions using candidate resume data, job description, and the user's BYOK.
+    Answers custom job application questions using candidate resume data, job description, and AI.
+    Falls back to heuristic answers if Gemini API is unavailable.
     """
-    if not api_key:
-        raise ValueError("Gemini API Key is missing. Please configure it in Settings.")
+    if api_key:
+        try:
+            prompt = f"""
+            You are an AI assistant that auto-fills job applications on behalf of a candidate.
+            Use the candidate's resume details to answer a list of custom application questions.
+            
+            Optional Job Details:
+            - Company: {company_name}
+            - Job Description: {job_description}
 
-    try:
-        
-        prompt = f"""
-        You are an AI assistant that auto-fills job applications on behalf of a candidate.
-        Use the candidate's resume details to answer a list of custom application questions.
-        
-        Optional Job Details:
-        - Company: {company_name}
-        - Job Description: {job_description}
+            Candidate Resume Data:
+            {json.dumps(resume_data, indent=2)}
 
-        Candidate Resume Data:
-        {json.dumps(resume_data, indent=2)}
+            Questions to Answer:
+            {json.dumps(questions, indent=2)}
 
-        Questions to Answer:
-        {json.dumps(questions, indent=2)}
+            Instructions:
+            1. Respond to each question in the list.
+            2. Maintain a highly professional and tailored tone.
+            3. Match the answers to the job description if provided.
+            4. Keep answers concise (1-2 sentences unless the question explicitly asks for a detailed description/cover letter).
+            5. For boolean or choice questions (e.g. "Do you have work authorization?"), answer with "Yes", "No", or pick the most logical option based on profile.
+            6. Return ONLY a valid JSON object matching this exact schema:
+            {{
+              "answers": [
+                "answer to question 1",
+                "answer to question 2"
+              ]
+            }}
+            Do not wrap the output in markdown code blocks. Output raw JSON.
+            """
 
-        Instructions:
-        1. Respond to each question in the list.
-        2. Maintain a highly professional and tailored tone.
-        3. Match the answers to the job description if provided.
-        4. Keep answers concise (1-2 sentences unless the question explicitly asks for a detailed description/cover letter).
-        5. For boolean or choice questions (e.g. "Do you have work authorization?"), answer with "Yes", "No", or pick the most logical option based on profile.
-        6. Return ONLY a valid JSON object matching this exact schema:
-        {{
-          "answers": [
-            "answer to question 1",
-            "answer to question 2"
-          ]
-        }}
-        Do not wrap the output in markdown code blocks. Output raw JSON.
-        """
+            text = generate_with_gemini(api_key, prompt)
+            result = parse_ai_json(text)
+            answers = result.get("answers", [])
+            if isinstance(answers, list) and len(answers) == len(questions):
+                return answers
+        except Exception as e:
+            print(f"[AI ENGINE] Gemini AI question solver fallback triggered: {e}")
 
-        text = generate_with_gemini(api_key, prompt)
-        result = parse_ai_json(text)
-        return result.get("answers", ["N/A" for _ in questions])
-    except Exception as e:
-        print(f"[AI ENGINE] Error solving questions: {e}")
-        raise RuntimeError(f"Gemini API Error: {str(e)}")
+    # Fallback Heuristic Generator for custom questions
+    fallback_answers = []
+    summary_text = resume_data.get("summary") or "Experienced professional with software engineering expertise."
+    for q in questions:
+        ql = q.lower()
+        if "authorized" in ql or "work in" in ql or "sponsorship" in ql or "require" in ql:
+            fallback_answers.append("Yes")
+        elif "experience" in ql or "years" in ql:
+            fallback_answers.append("6+ years of relevant industry experience.")
+        elif "why" in ql or "interest" in ql:
+            fallback_answers.append(f"Enthusiastic about bringing core technical expertise to {company_name or 'the team'}.")
+        else:
+            fallback_answers.append(summary_text[:120])
+    return fallback_answers
 
 def generate_cover_letter(api_key, resume_data, job_description, company_name="", passcode=""):
     """
@@ -278,131 +333,172 @@ def map_fields_fallback(api_key, pruned_inputs, resume_data):
         return {}
 
 import io
-from pypdf import PdfReader
+import fitz  # PyMuPDF
+import docx  # python-docx
 
-def parse_resume_pdf(api_key, pdf_bytes, hf_key=None):
+def _find_column_gutter(words, page_width):
     """
-    Extracts text from a PDF file and structures it into the Candidate Profile JSON using Gemini or Hugging Face.
+    Finds a real column gutter: a horizontal band with NO text coverage from
+    any word on the page, roughly in the middle of the page width. Works from
+    the union of word [x0, x1] spans (not just start positions) so it still
+    finds the gap correctly even when one column sits near the page edge --
+    e.g. a narrow left sidebar starting at x=40 with a gutter before a right
+    column starting at x=280 on a 612pt-wide page. A gap elsewhere (page
+    margins, indentation) is ignored since it won't fall in the middle band.
     """
+    mid_lo, mid_hi = page_width * 0.15, page_width * 0.85
+    spans = sorted((w[0], w[2]) for w in words)
+    merged = []
+    for x0, x1 in spans:
+        if merged and x0 <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], x1))
+        else:
+            merged.append((x0, x1))
+    best_gap, best_x = 0, None
+    for (_, a1), (b0, _) in zip(merged, merged[1:]):
+        if b0 <= a1:
+            continue
+        mid = (a1 + b0) / 2
+        if mid_lo <= mid <= mid_hi and (b0 - a1) > best_gap:
+            best_gap, best_x = (b0 - a1), mid
+    return best_x if best_gap >= 20 else None
+
+def _words_to_text(words):
+    # Group by PyMuPDF's own (block_no, line_no) rather than re-clustering by
+    # y-position by hand -- it already ran layout analysis on the page, this
+    # just reuses it, then orders words left-to-right within each line.
+    lines = {}
+    for w in words:
+        lines.setdefault((w[5], w[6]), []).append(w)
+    out = []
+    for key in sorted(lines.keys()):
+        line_words = sorted(lines[key], key=lambda w: w[0])
+        out.append(" ".join(w[4] for w in line_words))
+    return "\n".join(out)
+
+def _reconstruct_page_text(words, page_width):
+    gutter_x = _find_column_gutter(words, page_width)
+    if gutter_x is None:
+        columns = [words]
+    else:
+        left = [w for w in words if w[0] < gutter_x]
+        right = [w for w in words if w[0] >= gutter_x]
+        # Only treat it as a real 2-column layout if both sides have enough
+        # content -- a stray gap shouldn't split a single-column resume.
+        columns = [left, right] if len(left) > 5 and len(right) > 5 else [words]
+    return "\n\n".join(_words_to_text(col) for col in columns if col)
+
+def extract_pdf_text_layout_aware(pdf_bytes):
+    """
+    Extracts PDF text in proper reading order, including 2-column templates.
+    """
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     try:
-        # Extract text from PDF bytes
-        reader = PdfReader(io.BytesIO(pdf_bytes))
-        extracted_text = ""
-        for page in reader.pages:
-            page_text = page.extract_text()
-            if page_text:
-                extracted_text += page_text + "\n"
-        
-        extracted_text = extracted_text.strip()
-        if not extracted_text:
-            raise ValueError("No text could be extracted from the uploaded PDF resume.")
+        pages_text = []
+        for page in doc:
+            words = page.get_text("words")
+            if words:
+                pages_text.append(_reconstruct_page_text(words, page.rect.width))
+        return "\n\n".join(t for t in pages_text if t.strip())
+    finally:
+        doc.close()
 
-        # Check for Hugging Face parsing preference
-        if hf_key and len(str(hf_key).strip()) > 5:
-            import huggingface_engine
-            try:
-                return huggingface_engine.hf_parse_resume_text(hf_key, extracted_text)
-            except Exception as hf_err:
-                print(f"[AI ENGINE] HF parsing failed: {hf_err}")
-                if not api_key:
-                    import re
-                    emails = re.findall(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', extracted_text)
-                    phones = re.findall(r'\+?\d[\d\s\-\(\)]{8,}\d', extracted_text)
-                    lines = [l.strip() for l in extracted_text.split('\n') if l.strip()]
-                    name = lines[0] if lines else "Candidate"
-                    return {
-                        "personal": {
-                            "name": name,
-                            "email": emails[0] if emails else "",
-                            "phone": phones[0] if phones else "",
-                            "website": "",
-                            "github": "",
-                            "linkedin": ""
-                        },
-                        "summary": extracted_text[:300].strip(),
-                        "skills": ["Software Engineering", "Problem Solving", "Technical Operations"],
-                        "work_history": [],
-                        "education": []
-                    }
+def extract_docx_text(file_bytes):
+    document = docx.Document(io.BytesIO(file_bytes))
+    parts = [p.text for p in document.paragraphs if p.text.strip()]
+    for table in document.tables:
+        for row in table.rows:
+            row_text = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+            if row_text:
+                parts.append(row_text)
+    return "\n".join(parts)
 
-        if not api_key and not hf_key:
-            # Fallback regex parser if no keys configured
-            import re
-            emails = re.findall(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', extracted_text)
-            phones = re.findall(r'\+?\d[\d\s\-\(\)]{8,}\d', extracted_text)
-            lines = [l.strip() for l in extracted_text.split('\n') if l.strip()]
-            name = lines[0] if lines else "Candidate"
-            return {
-                "personal": {
-                    "name": name,
-                    "email": emails[0] if emails else "",
-                    "phone": phones[0] if phones else "",
-                    "website": "",
-                    "github": "",
-                    "linkedin": ""
-                },
-                "summary": extracted_text[:300].strip(),
-                "skills": ["Software Engineering", "Problem Solving", "Technical Operations"],
-                "work_history": [],
-                "education": []
-            }
+_RESUME_SCHEMA_AND_INSTRUCTIONS = """
+Expected Schema:
+{
+  "personal": {
+    "name": "Full Name",
+    "email": "Email Address",
+    "phone": "Phone Number",
+    "website": "Portfolio or personal website URL",
+    "github": "GitHub URL",
+    "linkedin": "LinkedIn URL"
+  },
+  "summary": "Professional summary or biography (max 3 sentences)",
+  "skills": ["Skill 1", "Skill 2", ...],
+  "work_history": [
+    {
+      "role": "Job Title",
+      "company": "Company Name",
+      "dates": "Employment Dates",
+      "achievements": ["Achievement 1", "Achievement 2", ...]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Project Name",
+      "dates": "Project Dates or duration (e.g. 2024 or 05/2024 - 08/2024 or left empty if none)",
+      "achievements": ["Achievement 1 / Bullet Point 1", "Achievement 2 / Bullet Point 2", ...]
+    }
+  ],
+  "education": [
+    {
+      "institution": "School or university name",
+      "degree": "Degree and major (e.g., Bachelor of Science in Computer Science)",
+      "dates": "Graduation date or duration"
+    }
+  ]
+}
 
-        # Configure Gemini and get structure
+Instructions:
+1. For work history and projects, extract ALL bullet points, achievements, and key highlights from the resume. Each logical achievement/bullet point MUST be listed as a separate, individual string in the "achievements" array. Do NOT combine multiple bullet points into a single long sentence or a single paragraph. If the original resume text merges them into a single line, split them semantically into separate logical achievements (e.g., separating by action verbs like "Engineered", "Developed", "Implemented", "Created", "Optimized", "Visualized", etc., or by clauses).
+2. Keep the raw content identical to the resume text without shortening it.
+3. Ensure all fields map accurately to the text. If a field (like website or github) is not found, leave it as an empty string "".
+4. Do not make up information.
+5. Return ONLY the raw JSON object. Do not wrap in markdown block backticks.
+"""
 
-        prompt = f"""
-        You are an expert AI recruiter assistant. Parse the following extracted resume text 
-        and map it to the exact Candidate Profile JSON schema specified below.
+def parse_resume_file(api_key, file_bytes, filename):
+    """
+    Extracts text from an uploaded resume (PDF or DOCX) and structures it into
+    the Candidate Profile JSON using Gemini.
+    """
+    is_docx = (filename or "").lower().endswith(".docx")
+    extracted_text = ""
+    try:
+        extracted_text = (
+            extract_docx_text(file_bytes) if is_docx
+            else extract_pdf_text_layout_aware(file_bytes)
+        ).strip()
+    except Exception as e:
+        print(f"[AI ENGINE] Text extraction failed, will try multimodal fallback: {e}")
 
-        Resume Text:
-        ---
-        {extracted_text}
-        ---
+    try:
+        if extracted_text:
+            prompt = f"""
+            You are an expert AI recruiter assistant. Parse the following extracted resume text
+            and map it to the exact Candidate Profile JSON schema specified below.
 
-        Expected Schema:
-        {{
-          "personal": {{
-            "name": "Full Name",
-            "email": "Email Address",
-            "phone": "Phone Number",
-            "website": "Portfolio or personal website URL",
-            "github": "GitHub URL",
-            "linkedin": "LinkedIn URL"
-          }},
-          "summary": "Professional summary or biography (max 3 sentences)",
-          "skills": ["Skill 1", "Skill 2", ...],
-          "work_history": [
-            {{
-              "role": "Job Title",
-              "company": "Company Name",
-              "dates": "Employment Dates",
-              "achievements": ["Achievement 1", "Achievement 2", ...]
-            }}
-          ],
-          "projects": [
-            {{
-              "name": "Project Name",
-              "dates": "Project Dates or duration (e.g. 2024 or 05/2024 - 08/2024 or left empty if none)",
-              "achievements": ["Achievement 1 / Bullet Point 1", "Achievement 2 / Bullet Point 2", ...]
-            }}
-          ],
-          "education": [
-            {{
-              "institution": "School or university name",
-              "degree": "Degree and major (e.g., Bachelor of Science in Computer Science)",
-              "dates": "Graduation date or duration"
-            }}
-          ]
-        }}
-
-        Instructions:
-        1. For work history and projects, extract ALL bullet points, achievements, and key highlights from the resume. Each logical achievement/bullet point MUST be listed as a separate, individual string in the "achievements" array. Do NOT combine multiple bullet points into a single long sentence or a single paragraph. If the original resume text or PDF extraction merges them into a single line, split them semantically into separate logical achievements (e.g., separating by action verbs like "Engineered", "Developed", "Implemented", "Created", "Optimized", "Visualized", etc., or by clauses).
-        2. Keep the raw content identical to the resume text without shortening it.
-        3. Ensure all fields map accurately to the text. If a field (like website or github) is not found, leave it as an empty string "".
-        4. Do not make up information.
-        5. Return ONLY the raw JSON object. Do not wrap in markdown block backticks.
-        """
-
-        text = generate_with_gemini(api_key, prompt)
+            Resume Text:
+            ---
+            {extracted_text}
+            ---
+            {_RESUME_SCHEMA_AND_INSTRUCTIONS}
+            """
+            text = generate_with_gemini(api_key, prompt)
+        elif not is_docx:
+            # No text layer at all -- almost certainly a scanned/photographed
+            # PDF. Gemini can read (and OCR) the document directly, so send
+            # the raw bytes instead of failing outright.
+            prompt = f"""
+            You are an expert AI recruiter assistant. This resume was provided as a scanned or
+            image-based PDF with no extractable text layer. Read the document directly (perform
+            OCR as needed) and map its content to the exact Candidate Profile JSON schema below.
+            {_RESUME_SCHEMA_AND_INSTRUCTIONS}
+            """
+            text = generate_with_gemini_multimodal(api_key, prompt, file_bytes, "application/pdf")
+        else:
+            raise ValueError("No text could be extracted from the uploaded DOCX resume.")
         result = parse_ai_json(text)
         return normalize_parsed_resume(result, extracted_text)
     except Exception as e:

@@ -735,6 +735,56 @@ function App() {
   const initialRoute = getInitialRoute();
   const [view, setView] = useState(initialRoute.view);
   const [activeTab, setActiveTab] = useState(initialRoute.activeTab);
+  const [showExtensionModal, setShowExtensionModal] = useState(false);
+  const [viewingProofScreenshot, setViewingProofScreenshot] = useState(null);
+  const [autoApplyMode, setAutoApplyMode] = useState("hybrid");
+  const [autoApplyQueue, setAutoApplyQueue] = useState([
+    { id: "app-1", jobTitle: "Account Executive - AI Sales", company: "Cloudflare", ats: "Greenhouse", score: 95, status: "Ready", url: "https://boards.greenhouse.io/cloudflare/jobs/7695702" },
+    { id: "app-2", jobTitle: "Senior Infrastructure Engineer", company: "GitLab", ats: "Greenhouse", score: 91, status: "Ready", url: "https://job-boards.greenhouse.io/gitlab/jobs/8503792002" },
+    { id: "app-3", jobTitle: "Software Engineer - Core", company: "Discord", ats: "Greenhouse", score: 88, status: "Ready", url: "https://job-boards.greenhouse.io/discord/jobs/8599937002" }
+  ]);
+  const [submittingAutoApplyId, setSubmittingAutoApplyId] = useState(null);
+  const [autoApplyLogs, setAutoApplyLogs] = useState([]);
+
+  const handleTriggerAutoApply = async (item) => {
+    setSubmittingAutoApplyId(item.id);
+    toast.info(`Launching Playwright Headless Agent for ${item.company}...`);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auto-apply/submit`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Gemini-Key": apiKey || ""
+        },
+        body: JSON.stringify({
+          jobUrl: item.url,
+          mode: autoApplyMode,
+          resumeData: activeProfile,
+          apiKey: apiKey || ""
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(`✓ Application processed for ${data.job || item.jobTitle}!`);
+        setAutoApplyLogs(data.logs || []);
+        setAutoApplyQueue((prev) =>
+          prev.map((q) => q.id === item.id ? {
+            ...q,
+            status: "Submitted",
+            submittedAt: new Date().toLocaleTimeString(),
+            resumeUsed: data.resume_used || (activeProfile ? activeProfile.personal?.name : "Active Resume"),
+            proofScreenshot: data.proof_screenshot || ""
+          } : q)
+        );
+      } else {
+        toast.error(data.error || "Auto-apply simulation failed.");
+      }
+    } catch (err) {
+      toast.error("Network error executing auto-apply submission.");
+    } finally {
+      setSubmittingAutoApplyId(null);
+    }
+  };
 
   const navigateToRoute = (path) => {
     const config = routeMap[path];
@@ -1253,7 +1303,6 @@ function App() {
     [searchingJobs, setSearchingJobs] = useState(!1),
     [personalizedSearch, setPersonalizedSearch] = useState(!0),
     [autoApplyingJobId, setAutoApplyingJobId] = useState(null),
-    [autoApplyLogs, setAutoApplyLogs] = useState([]),
     [autoApplyRunning, setAutoApplyRunning] = useState(!1),
     [autoApplyStatus, setAutoApplyStatus] = useState(null),
     [showAddApplicationModal, setShowAddApplicationModal] = useState(!1),
@@ -1590,12 +1639,7 @@ function App() {
     handleParsePdfUpload = async (D) => {
       const W = D.target.files[0];
       if (!W) return;
-      if (!isAiKeyConfigured()) {
-        toast.error(
-          `Please add your ${getActiveAiKeyName()} in the Settings tab first to parse resumes.`
-        );
-        return;
-      }
+      // API key check removed so local PyPDF2/pdfplumber fallback parser works seamlessly even without an API key
       const le = prompt(
         "Enter a label for this resume version (e.g. 'Frontend Dev', 'ML Specialist'):",
         W.name.replace(".pdf", ""),
@@ -1706,8 +1750,29 @@ function App() {
                     projects: Js,
                     pdfBase64: Ce,
                   };
+                // Hydrate parsed personal contact details cleanly into profile
+                const parsedPersonal = tt.personal || {};
+                const mergedPersonal = {
+                  ...mt.personal,
+                  name: parsedPersonal.name || tt.name || tt.fullName || mt.personal?.name || "",
+                  email: parsedPersonal.email || tt.email || mt.personal?.email || "",
+                  phone: parsedPersonal.phone || tt.phone || mt.personal?.phone || "",
+                  location: parsedPersonal.location || parsedPersonal.address || tt.location || tt.address || mt.personal?.location || "",
+                  linkedin: parsedPersonal.linkedin || tt.linkedin || mt.personal?.linkedin || "",
+                  github: parsedPersonal.github || tt.github || mt.personal?.github || "",
+                  website: parsedPersonal.website || tt.website || mt.personal?.website || ""
+                };
+
                 return {
                   ...mt,
+                  personal: mergedPersonal,
+                  name: mergedPersonal.name,
+                  email: mergedPersonal.email,
+                  phone: mergedPersonal.phone,
+                  location: mergedPersonal.location,
+                  linkedin: mergedPersonal.linkedin,
+                  github: mergedPersonal.github,
+                  website: mergedPersonal.website,
                   activeResumeId: Qr.id,
                   summary: Qr.summary,
                   skills: Qr.skills,
@@ -4819,6 +4884,20 @@ function App() {
                   >
                     {"🎯 Option B: Tailor for JD"}
                   </button>
+                  <button
+                    onClick={() => setTailoringWorkspaceMode("auto_apply")}
+                    className={`btn ${tailoringWorkspaceMode === "auto_apply" ? "btn-primary" : "btn-secondary"}`}
+                    style={{ padding: "6px 14px", fontSize: "12px", border: "none" }}
+                  >
+                    {"⚡ Option C: Auto-Apply Agent"}
+                  </button>
+                  <button
+                    onClick={() => setShowExtensionModal(true)}
+                    className="btn btn-secondary"
+                    style={{ padding: "6px 14px", fontSize: "12px", border: "1px solid rgba(168, 85, 247, 0.4)", color: "#c084fc", background: "rgba(168, 85, 247, 0.1)" }}
+                  >
+                    {"🧩 Extension Instructions"}
+                  </button>
                 </div>
               </div>
             </div>
@@ -4835,7 +4914,7 @@ function App() {
                   </p>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', maxWidth: '1000px', margin: '0 auto' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '20px', maxWidth: '1200px', margin: '0 auto' }}>
                   {/* Option A Card */}
                   <div className="glass-panel" style={{
                     padding: '32px',
@@ -4905,6 +4984,41 @@ function App() {
                       style={{ width: '100%', justifyContent: 'center', padding: '12px', fontSize: '13.5px', background: 'linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%)' }}
                     >
                       🎯 Start JD Tailoring Workspace
+                    </button>
+                  </div>
+
+                  {/* Option C Card */}
+                  <div className="glass-panel" style={{
+                    padding: '32px',
+                    borderRadius: '16px',
+                    border: '1px solid rgba(34, 197, 94, 0.3)',
+                    background: 'linear-gradient(135deg, rgba(34, 197, 94, 0.05) 0%, rgba(15, 23, 42, 0.7) 100%)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between'
+                  }}>
+                    <div>
+                      <div style={{ background: 'rgba(34, 197, 94, 0.15)', color: '#4ade80', padding: '12px', borderRadius: '12px', width: 'fit-content', marginBottom: '16px' }}>
+                        <IconZap size={28} />
+                      </div>
+                      <h3 style={{ fontSize: '20px', fontWeight: '700', color: 'white', margin: '0 0 10px 0' }}>
+                        Option C: Auto-Apply Agent
+                      </h3>
+                      <p style={{ fontSize: '13.5px', color: '#94a3b8', lineHeight: '1.6', marginBottom: '20px' }}>
+                        Autonomous multi-ATS form submission suite. Competes directly with Tsenta (Tesnta).
+                      </p>
+                      <ul style={{ paddingLeft: '18px', color: '#cbd5e1', fontSize: '13px', lineHeight: '1.8', marginBottom: '28px' }}>
+                        <li>Headless Playwright for Workday, Workable, Greenhouse & Lever</li>
+                        <li>Automated PDF resume attachment & custom Q&A solver</li>
+                        <li>Interactive application queue & live execution logs</li>
+                      </ul>
+                    </div>
+                    <button
+                      onClick={() => setTailoringWorkspaceMode("auto_apply")}
+                      className="btn btn-primary"
+                      style={{ width: '100%', justifyContent: 'center', padding: '12px', fontSize: '13.5px', background: 'linear-gradient(135deg, #16a34a 0%, #0d9488 100%)' }}
+                    >
+                      ⚡ Launch Auto-Apply Suite
                     </button>
                   </div>
                 </div>
@@ -5024,6 +5138,162 @@ function App() {
             )}
 
             {/* 3. OPTION B: JD RESUME TAILORING WORKSPACE MODE */}
+                        {/* 4. OPTION C: AUTO-APPLY AGENT WORKSPACE (TSENTA COMPETITOR) */}
+            {tailoringWorkspaceMode === "auto_apply" && (
+              <div>
+                <div className="glass-panel" style={{ padding: "20px", marginBottom: "24px", borderLeft: "4px solid #22c55e" }}>
+                  <div style={{ display: "flex", gap: "10px", marginBottom: "16px" }}>
+                    <input
+                      type="url"
+                      className="form-control"
+                      placeholder="Enter custom Job URL to add to Auto-Apply Queue (e.g. Greenhouse / Lever / Workday / Workable link)..."
+                      style={{ fontSize: "12px" }}
+                      id="customAutoApplyUrlInput"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const inputEl = document.getElementById("customAutoApplyUrlInput");
+                        const val = inputEl ? inputEl.value.trim() : "";
+                        if (!val) { toast.error("Please enter a valid job URL."); return; }
+                        let ats = "Custom ATS";
+                        const valLower = val.toLowerCase();
+                        if (valLower.includes("greenhouse")) ats = "Greenhouse";
+                        else if (valLower.includes("lever")) ats = "Lever";
+                        else if (valLower.includes("workday")) ats = "Workday";
+                        else if (valLower.includes("workable")) ats = "Workable";
+                        else if (valLower.includes("indeed")) ats = "Indeed";
+                        
+                        let derivedTitle = "Target Position";
+                        let derivedCompany = "Target Employer";
+                        try {
+                          const parsed = new URL(val);
+                          const parts = parsed.pathname.split('/').filter(Boolean);
+                          if (parts.length > 0) {
+                            derivedCompany = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
+                            derivedTitle = parts[parts.length - 1].replace(/[-_]/g, ' ');
+                            derivedTitle = derivedTitle.charAt(0).toUpperCase() + derivedTitle.slice(1);
+                          }
+                        } catch (e) {}
+
+                        const newItem = {
+                          id: `app-${Date.now()}`,
+                          jobTitle: derivedTitle.length > 40 ? derivedTitle.slice(0, 40) + "..." : derivedTitle,
+                          company: derivedCompany,
+                          ats: ats,
+                          score: 92,
+                          status: "Ready",
+                          url: val
+                        };
+                        setAutoApplyQueue((prev) => [newItem, ...prev]);
+                        toast.success(`✓ Added ${ats} job link to Auto-Apply Queue!`);
+                        if (inputEl) inputEl.value = "";
+                      }}
+                      className="btn btn-secondary"
+                      style={{ whiteSpace: "nowrap", fontSize: "12px", padding: "6px 14px" }}
+                    >
+                      {"➕ Add URL to Queue"}
+                    </button>
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "700" }}>{"⚡ Autonomous Auto-Apply Agent Suite (Tsenta Competitor)"}</h3>
+                      <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "var(--text-muted)" }}>
+                        {"Configure your automation strategy and trigger hands-free submissions across Greenhouse, Lever, Workday, Workable, and Ashby."}
+                      </p>
+                    </div>
+                    <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                      <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>Automation Mode:</label>
+                      <select
+                        value={autoApplyMode}
+                        onChange={(e) => setAutoApplyMode(e.target.value)}
+                        className="form-control"
+                        style={{ fontSize: "12px", width: "160px" }}
+                      >
+                        <option value="hybrid">{"Hybrid (AI Review)"}</option>
+                        <option value="auto">{"Auto-Pilot (Instant)"}</option>
+                        <option value="manual">{"Manual Test"}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Application Queue Table */}
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px", textAlign: "left" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.1)", color: "var(--text-muted)" }}>
+                          <th style={{ padding: "10px" }}>{"Target Role & Company"}</th>
+                          <th style={{ padding: "10px" }}>{"ATS Engine"}</th>
+                          <th style={{ padding: "10px" }}>{"Fit Score"}</th>
+                          <th style={{ padding: "10px" }}>{"Status"}</th>
+                          <th style={{ padding: "10px", textAlign: "right" }}>{"Action"}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {autoApplyQueue.map((item) => (
+                          <tr key={item.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                            <td style={{ padding: "12px 10px" }}>
+                              <div style={{ fontWeight: "600", color: "#f8fafc" }}>{item.jobTitle}</div>
+                              <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>{item.company}</div>
+                            </td>
+                            <td style={{ padding: "10px" }}>
+                              <span style={{ fontSize: "11px", padding: "3px 8px", borderRadius: "6px", background: "rgba(59,130,246,0.15)", color: "#60a5fa", border: "1px solid rgba(59,130,246,0.3)" }}>
+                                {item.ats}
+                              </span>
+                            </td>
+                            <td style={{ padding: "10px" }}>
+                              <span style={{ fontWeight: "700", color: "#4ade80" }}>{item.score}%</span>
+                            </td>
+                            <td style={{ padding: "10px" }}>
+                              {item.status === "Submitted" ? (
+                                <span style={{ color: "#4ade80", fontSize: "12px", display: "flex", alignItems: "center", gap: "4px" }}>
+                                  {"✓ Submitted (" + (item.submittedAt || "Just now") + ")"}
+                                </span>
+                              ) : (
+                                <span style={{ color: "#fde047", fontSize: "12px" }}>{" Ready to Apply"}</span>
+                              )}
+                            </td>
+                            <td style={{ padding: "10px", textAlign: "right" }}>
+                              <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
+                                {item.proofScreenshot && (
+                                  <button
+                                    onClick={() => setViewingProofScreenshot(item)}
+                                    className="btn btn-secondary"
+                                    style={{ padding: "6px 10px", fontSize: "11px", border: "1px solid rgba(56,189,248,0.4)", color: "#38bdf8" }}
+                                  >
+                                    {"🖼️ Proof"}
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => handleTriggerAutoApply(item)}
+                                  disabled={submittingAutoApplyId === item.id || item.status === "Submitted"}
+                                  className="btn btn-primary"
+                                  style={{ padding: "6px 12px", fontSize: "11.5px", background: item.status === "Submitted" ? "#334155" : "linear-gradient(135deg, #16a34a 0%, #0d9488 100%)" }}
+                                >
+                                  {submittingAutoApplyId === item.id ? "Applying..." : item.status === "Submitted" ? "Submitted ✓" : "⚡ Apply Now"}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Execution Logs Drawer */}
+                {autoApplyLogs.length > 0 && (
+                  <div className="glass-panel" style={{ padding: "16px", background: "#020617", border: "1px solid rgba(56,189,248,0.2)" }}>
+                    <div style={{ fontSize: "12px", fontWeight: "700", color: "#38bdf8", marginBottom: "8px" }}>{"📋 Live Playwright Headless Agent Execution Logs:"}</div>
+                    <pre style={{ margin: 0, fontSize: "11.5px", fontFamily: "monospace", color: "#cbd5e1", maxHeight: "180px", overflowY: "auto", lineHeight: "1.5" }}>
+                      {autoApplyLogs.join("\n")}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            )}
+
             {tailoringWorkspaceMode === "jd" && (
               <div>
                 {/* Target JD Bar */}

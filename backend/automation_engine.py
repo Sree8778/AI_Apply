@@ -12,7 +12,11 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid'):
     """
     result_log = []
     def log(msg):
-        print(f"[AUTOMATION ENGINE] {msg}")
+        safe_msg = msg.encode('ascii', errors='backslashreplace').decode('ascii')
+        try:
+            print(f"[AUTOMATION ENGINE] {safe_msg}")
+        except Exception:
+            pass
         result_log.append(msg)
 
     log(f"Launching headless browser to apply at: {job_url} [Mode: {mode}]")
@@ -26,15 +30,41 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid'):
 
         try:
             page.goto(job_url, timeout=30000)
-            page.wait_for_load_state("networkidle")
+            try:
+                page.wait_for_load_state("networkidle", timeout=10000)
+            except Exception:
+                page.wait_for_load_state("domcontentloaded")
             
-            # Scrape Job Title & Company from page
-            job_title = page.title().split(" - ")[0]
-            log(f"Opened page: {page.title()}")
+            # Wait briefly for dynamic React/Vue ATS forms (Workable, Lever, Ashby, Workday) to mount
+            try:
+                page.wait_for_selector("input, textarea, select, button", timeout=5000)
+            except Exception:
+                pass
 
-            # Find all interactive elements
+            page_title_str = page.title()
+            job_title = page_title_str.split(" - ")[0] if page_title_str else "Job Position"
+            log(f"Opened page: {page_title_str}")
+
+            if "unavailable" in page_title_str.lower() or "404" in page_title_str or "not found" in page_title_str.lower():
+                log("⚠ Target job link appears inactive, closed, or unavailable.")
+
+            # Check if we need to click an initial "Apply" / "Apply Manually" button to open application form
             inputs = page.query_selector_all("input, textarea, select")
-            log(f"Detected {len(inputs)} total input elements.")
+            visible_inputs = [el for el in inputs if el.is_visible()]
+            
+            if len(visible_inputs) == 0:
+                log("No form fields visible on landing page. Searching for 'Apply' / 'Apply Manually' button...")
+                apply_btn = page.query_selector("a:has-text('Apply'), button:has-text('Apply'), button:has-text('Apply Manually'), a:has-text('Apply Manually')")
+                if apply_btn:
+                    log("Found Apply button! Clicking to open application form...")
+                    try:
+                        apply_btn.click()
+                        page.wait_for_timeout(2500)
+                        inputs = page.query_selector_all("input, textarea, select")
+                    except Exception as btn_err:
+                        log(f"Notice clicking Apply button: {btn_err}")
+
+            log(f"Detected {len(inputs)} total input elements for form filling.")
 
             # Prune input details to serialize for AI DOM fallback if needed
             pruned_inputs = []
@@ -174,7 +204,7 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid'):
             # 3. Simulate Submission (Only if mode is 'auto')
             if mode == 'auto':
                 log("Auto-Submit mode active. Clicking submit button...")
-                submit_button = page.query_selector("button[type='submit'], input[type='submit'], button:has-text('Submit'), button:has-text('Apply')")
+                submit_button = page.query_selector("button[data-ui='apply-button'], button[type='submit'], input[type='submit'], button:has-text('Submit application'), button:has-text('Submit'), button:has-text('Apply')")
                 if submit_button:
                     submit_button.click()
                     page.wait_for_load_state("networkidle")
@@ -184,10 +214,45 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid'):
             else:
                 log(f"Autofill simulation completed. Submit skipped (run in {mode} mode).")
 
+            # Detect ATS platform name
+            ats_name = "Custom Portal"
+            url_lower = job_url.lower()
+            if "greenhouse.io" in url_lower:
+                ats_name = "Greenhouse"
+            elif "lever.co" in url_lower:
+                ats_name = "Lever"
+            elif "workday" in url_lower or "myworkdayjobs" in url_lower:
+                ats_name = "Workday"
+            elif "ashbyhq" in url_lower:
+                ats_name = "Ashby"
+            elif "workable" in url_lower:
+                ats_name = "Workable"
+            elif "indeed" in url_lower:
+                ats_name = "Indeed"
+
+            import datetime
+            import base64
+            
+            # Capture Proof Screenshot before closing browser
+            proof_b64 = ""
+            try:
+                screenshot_bytes = page.screenshot(type="jpeg", quality=60)
+                proof_b64 = "data:image/jpeg;base64," + base64.b64encode(screenshot_bytes).decode("utf-8")
+                log("Captured proof-of-execution screenshot.")
+            except Exception as ss_err:
+                log(f"Notice screenshot capture: {ss_err}")
+
+            candidate_name = resume_data.get("personal", {}).get("name", "Candidate Profile")
+            candidate_email = resume_data.get("personal", {}).get("email", "")
+
             browser.close()
             return {
                 "success": True,
-                "job": job_title,
+                "job": job_title or "Job Position",
+                "ats_platform": ats_name,
+                "submitted_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "resume_used": f"{candidate_name} ({candidate_email})",
+                "proof_screenshot": proof_b64,
                 "logs": result_log
             }
         except Exception as e:
