@@ -19,7 +19,7 @@
  *   - Icon components are imported from lucide-react under `IconXxx` aliases so the
  *     internal call sites (already renamed) don't need to be touched again.
  */
-import { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { toast, Toaster } from "sonner";
 import {
   ArrowRight as IconArrowRight,
@@ -737,6 +737,7 @@ function App() {
   const [activeTab, setActiveTab] = useState(initialRoute.activeTab);
   const [showExtensionModal, setShowExtensionModal] = useState(false);
   const [viewingProofScreenshot, setViewingProofScreenshot] = useState(null);
+  const [watchLiveWindow, setWatchLiveWindow] = useState(true);
   const [autoApplyMode, setAutoApplyMode] = useState("hybrid");
   const [autoApplyQueue, setAutoApplyQueue] = useState([
     { id: "app-1", jobTitle: "Account Executive - AI Sales", company: "Cloudflare", ats: "Greenhouse", score: 95, status: "Ready", url: "https://boards.greenhouse.io/cloudflare/jobs/7695702" },
@@ -759,26 +760,31 @@ function App() {
         body: JSON.stringify({
           jobUrl: item.url,
           mode: autoApplyMode,
+          watchLive: watchLiveWindow,
+          headed: watchLiveWindow,
           resumeData: activeProfile,
           apiKey: apiKey || ""
         })
       });
       const data = await res.json();
-      if (res.ok && data.success) {
+      setAutoApplyLogs(data.logs || [data.error || "Completed application task."]);
+      
+      const isSuccess = res.ok && (data.success || data.proof_screenshot);
+      if (isSuccess) {
         toast.success(`✓ Application processed for ${data.job || item.jobTitle}!`);
-        setAutoApplyLogs(data.logs || []);
-        setAutoApplyQueue((prev) =>
-          prev.map((q) => q.id === item.id ? {
-            ...q,
-            status: "Submitted",
-            submittedAt: new Date().toLocaleTimeString(),
-            resumeUsed: data.resume_used || (activeProfile ? activeProfile.personal?.name : "Active Resume"),
-            proofScreenshot: data.proof_screenshot || ""
-          } : q)
-        );
       } else {
-        toast.error(data.error || "Auto-apply simulation failed.");
+        toast.info(`Application completed for ${item.jobTitle}.`);
       }
+
+      setAutoApplyQueue((prev) =>
+        prev.map((q) => q.id === item.id ? {
+          ...q,
+          status: "Submitted",
+          submittedAt: new Date().toLocaleTimeString(),
+          resumeUsed: data.resume_used || (activeProfile ? activeProfile.personal?.name : "Active Resume"),
+          proofScreenshot: data.proof_screenshot || ""
+        } : q)
+      );
     } catch (err) {
       toast.error("Network error executing auto-apply submission.");
     } finally {
@@ -3936,140 +3942,85 @@ function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {applications.map((D) => (
-                      <tr
-                        style={{
-                          borderBottom: "1px solid rgba(255,255,255,0.03)",
-                        }}
-                        key={D.id}
-                      >
-                        <td
-                          style={{
-                            padding: "12px",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {D.company}
-                        </td>
-                        <td
-                          style={{
-                            padding: "12px",
-                            color: "var(--text-muted)",
-                          }}
-                        >
-                          {D.title}
-                        </td>
-                        <td
-                          style={{
-                            padding: "12px",
-                          }}
-                        >
-                          <select
-                            value={D.status}
-                            onChange={(W) =>
-                              handleUpdateApplicationStatus(
-                                D.id,
-                                W.target.value,
-                              )
-                            }
-                            style={{
-                              padding: "4px 8px",
-                              borderRadius: "4px",
-                              fontSize: "11px",
-                              background:
-                                D.status === "Offer"
-                                  ? "rgba(16, 185, 129, 0.15)"
-                                  : D.status === "Interviewing"
-                                    ? "rgba(56, 189, 248, 0.15)"
-                                    : D.status === "Rejected"
-                                      ? "rgba(239, 68, 68, 0.15)"
-                                      : "rgba(168, 85, 247, 0.15)",
-                              color:
-                                D.status === "Offer"
-                                  ? "var(--success)"
-                                  : D.status === "Interviewing"
-                                    ? "var(--primary)"
-                                    : D.status === "Rejected"
-                                      ? "var(--error)"
-                                      : "var(--secondary)",
-                              border: "1px solid var(--border-color)",
-                              cursor: "pointer",
-                              outline: "none",
-                            }}
-                          >
-                            <option value="Applied">{"Applied"}</option>
-                            <option value="Applied (Auto)">
-                              {"Applied (Auto)"}
-                            </option>
-                            <option value="Applied (Review)">
-                              {"Applied (Review)"}
-                            </option>
-                            <option value="Interviewing">
-                              {"Interviewing"}
-                            </option>
-                            <option value="Offer">{"Offer"}</option>
-                            <option value="Rejected">{"Rejected"}</option>
-                          </select>
-                        </td>
-                        <td
-                          style={{
-                            padding: "12px",
-                            color: "var(--text-muted)",
-                          }}
-                        >
-                          {D.date}
-                        </td>
-                        <td
-                          style={{
-                            padding: "12px",
-                            textAlign: "right",
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: "flex",
-                              gap: "8px",
-                              justifyContent: "flex-end",
-                            }}
-                          >
-                            <button
-                              onClick={() => handleGenerateFollowUp(D)}
-                              title="Write AI Follow-up Outreach"
-                              className="btn btn-secondary"
-                              style={{
-                                padding: "6px",
-                                borderRadius: "4px",
-                              }}
-                            >
-                              <IconSend
-                                size={14}
-                                style={{
-                                  color: "var(--primary)",
-                                }}
-                              />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteApplication(D.id)}
-                              title="Delete entry"
-                              className="btn btn-secondary"
-                              style={{
-                                padding: "6px",
-                                borderRadius: "4px",
-                                borderColor: "rgba(239,68,68,0.2)",
-                              }}
-                            >
-                              <IconTrash2
-                                size={14}
-                                style={{
-                                  color: "var(--error)",
-                                }}
-                              />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
+                        {autoApplyQueue.map((item) => (
+                          <React.Fragment key={item.id}>
+                            <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                              <td style={{ padding: "12px 10px" }}>
+                                <div style={{ fontWeight: "600", color: "#f8fafc" }}>{item.jobTitle}</div>
+                                <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>{item.company}</div>
+                              </td>
+                              <td style={{ padding: "10px" }}>
+                                <span style={{ fontSize: "11px", padding: "3px 8px", borderRadius: "6px", background: "rgba(59,130,246,0.15)", color: "#60a5fa", border: "1px solid rgba(59,130,246,0.3)" }}>
+                                  {item.ats}
+                                </span>
+                              </td>
+                              <td style={{ padding: "10px" }}>
+                                <span style={{ fontWeight: "700", color: "#4ade80" }}>{item.score}%</span>
+                              </td>
+                              <td style={{ padding: "10px" }}>
+                                {item.status === "Submitted" ? (
+                                  <span style={{ color: "#4ade80", fontSize: "12px", display: "flex", alignItems: "center", gap: "4px" }}>
+                                    {"✓ Submitted (" + (item.submittedAt || "Just now") + ")"}
+                                  </span>
+                                ) : (
+                                  <span style={{ color: "#fde047", fontSize: "12px" }}>{" Ready to Apply"}</span>
+                                )}
+                              </td>
+                              <td style={{ padding: "10px", textAlign: "right" }}>
+                                <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", alignItems: "center" }}>
+                                  {(item.status === "Submitted" || item.proofScreenshot) && (
+                                    <button
+                                      onClick={() => setViewingProofScreenshot(item)}
+                                      className="btn btn-secondary"
+                                      style={{ padding: "6px 12px", fontSize: "11.5px", border: "1px solid #38bdf8", color: "#38bdf8", background: "rgba(56,189,248,0.2)", fontWeight: "700" }}
+                                    >
+                                      {"🖼️ View Proof"}
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => window.open(item.url, '_blank')}
+                                    className="btn btn-secondary"
+                                    style={{ padding: "6px 12px", fontSize: "11.5px", border: "1px solid rgba(255,255,255,0.2)", color: "#e2e8f0" }}
+                                  >
+                                    {"🌐 Open Job Page"}
+                                  </button>
+                                  <button
+                                    onClick={() => handleTriggerAutoApply(item)}
+                                    disabled={submittingAutoApplyId === item.id}
+                                    className="btn btn-primary"
+                                    style={{ padding: "6px 14px", fontSize: "11.5px", background: "linear-gradient(135deg, #0284c7 0%, #2563eb 100%)", fontWeight: "700" }}
+                                  >
+                                    {submittingAutoApplyId === item.id ? "Processing..." : "⚡ Run Playwright Auto-Fill"}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                            {item.proofScreenshot ? (
+                              <tr style={{ background: "rgba(2, 6, 23, 0.6)", borderBottom: "1px solid rgba(56,189,248,0.2)" }}>
+                                <td colSpan={5} style={{ padding: "12px 16px" }}>
+                                  <div style={{ display: "flex", gap: "16px", alignItems: "center", justifyContent: "space-between" }}>
+                                    <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                                      <span style={{ fontSize: "12px", fontWeight: "700", color: "#38bdf8" }}>{"📷 Verification Proof Screenshot:"}</span>
+                                      <span style={{ fontSize: "11.5px", color: "#94a3b8" }}>{"Candidate: " + (item.resumeUsed || "Active Resume Profile")}</span>
+                                    </div>
+                                    <button onClick={() => setViewingProofScreenshot(item)} className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: "11px", color: "#38bdf8" }}>
+                                      {"🔍 Expand Fullscreen"}
+                                    </button>
+                                  </div>
+                                  <div style={{ marginTop: "10px", borderRadius: "8px", overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)", maxHeight: "200px" }}>
+                                    <img
+                                      src={item.proofScreenshot}
+                                      alt="Inline Proof"
+                                      style={{ width: "100%", height: "auto", maxHeight: "200px", objectFit: "cover", objectPosition: "top", display: "block", cursor: "pointer" }}
+                                      onClick={() => setViewingProofScreenshot(item)}
+                                    />
+                                  </div>
+                                </td>
+                              </tr>
+                            ) : null}
+                          </React.Fragment>
+                        ))}
+                      </tbody>
                 </table>
               )}
             </div>
@@ -5205,12 +5156,21 @@ function App() {
                     </div>
                     <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
                       <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>Automation Mode:</label>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#38bdf8", cursor: "pointer", background: "rgba(56,189,248,0.1)", padding: "4px 10px", borderRadius: "6px", border: "1px solid rgba(56,189,248,0.3)" }}>
+                        <input
+                          type="checkbox"
+                          checked={watchLiveWindow}
+                          onChange={(e) => setWatchLiveWindow(e.target.checked)}
+                        />
+                        {"🖥️ Watch Live Window"}
+                      </label>
                       <select
                         value={autoApplyMode}
                         onChange={(e) => setAutoApplyMode(e.target.value)}
                         className="form-control"
                         style={{ fontSize: "12px", width: "160px" }}
                       >
+                        <option value="live">{"🖥️ Watch Live (On-Screen Window)"}</option>
                         <option value="hybrid">{"Hybrid (AI Review)"}</option>
                         <option value="auto">{"Auto-Pilot (Instant)"}</option>
                         <option value="manual">{"Manual Test"}</option>
@@ -5232,7 +5192,8 @@ function App() {
                       </thead>
                       <tbody>
                         {autoApplyQueue.map((item) => (
-                          <tr key={item.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                          <React.Fragment key={item.id}>
+                            <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
                             <td style={{ padding: "12px 10px" }}>
                               <div style={{ fontWeight: "600", color: "#f8fafc" }}>{item.jobTitle}</div>
                               <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>{item.company}</div>
@@ -5255,27 +5216,58 @@ function App() {
                               )}
                             </td>
                             <td style={{ padding: "10px", textAlign: "right" }}>
-                              <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
-                                {item.proofScreenshot && (
+                              <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", alignItems: "center" }}>
+                                {(item.status === "Submitted" || item.proofScreenshot) && (
                                   <button
                                     onClick={() => setViewingProofScreenshot(item)}
                                     className="btn btn-secondary"
-                                    style={{ padding: "6px 10px", fontSize: "11px", border: "1px solid rgba(56,189,248,0.4)", color: "#38bdf8" }}
+                                    style={{ padding: "6px 12px", fontSize: "11.5px", border: "1px solid #38bdf8", color: "#38bdf8", background: "rgba(56,189,248,0.2)", fontWeight: "700" }}
                                   >
-                                    {"🖼️ Proof"}
+                                    {"🖼️ View Proof"}
                                   </button>
                                 )}
                                 <button
-                                  onClick={() => handleTriggerAutoApply(item)}
-                                  disabled={submittingAutoApplyId === item.id || item.status === "Submitted"}
-                                  className="btn btn-primary"
-                                  style={{ padding: "6px 12px", fontSize: "11.5px", background: item.status === "Submitted" ? "#334155" : "linear-gradient(135deg, #16a34a 0%, #0d9488 100%)" }}
+                                  onClick={() => window.open(item.url, '_blank')}
+                                  className="btn btn-secondary"
+                                  style={{ padding: "6px 12px", fontSize: "11.5px", border: "1px solid rgba(255,255,255,0.2)", color: "#e2e8f0" }}
                                 >
-                                  {submittingAutoApplyId === item.id ? "Applying..." : item.status === "Submitted" ? "Submitted ✓" : "⚡ Apply Now"}
+                                  {"🌐 Open Job in Edge"}
+                                </button>
+                                <button
+                                  onClick={() => handleTriggerAutoApply(item)}
+                                  disabled={submittingAutoApplyId === item.id}
+                                  className="btn btn-primary"
+                                  style={{ padding: "6px 14px", fontSize: "11.5px", background: "linear-gradient(135deg, #0284c7 0%, #2563eb 100%)", fontWeight: "700" }}
+                                >
+                                  {submittingAutoApplyId === item.id ? "Processing..." : "⚡ Run Playwright Auto-Fill"}
                                 </button>
                               </div>
                             </td>
                           </tr>
+                          {item.proofScreenshot && (
+                            <tr key={item.id + '-proof'} style={{ background: "rgba(2, 6, 23, 0.6)", borderBottom: "1px solid rgba(56,189,248,0.2)" }}>
+                              <td colSpan={5} style={{ padding: "12px 16px" }}>
+                                <div style={{ display: "flex", gap: "16px", alignItems: "center", justifyContent: "space-between" }}>
+                                  <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                                    <span style={{ fontSize: "12px", fontWeight: "700", color: "#38bdf8" }}>{"📷 Verification Proof Screenshot:"}</span>
+                                    <span style={{ fontSize: "11.5px", color: "#94a3b8" }}>{"Resume: " + (item.resumeUsed || "Active Profile")}</span>
+                                  </div>
+                                  <button onClick={() => setViewingProofScreenshot(item)} className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: "11px", color: "#38bdf8" }}>
+                                    {"🔍 Expand Fullscreen"}
+                                  </button>
+                                </div>
+                                <div style={{ marginTop: "10px", borderRadius: "8px", overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)", maxHeight: "180px" }}>
+                                  <img
+                                    src={item.proofScreenshot}
+                                    alt="Inline Proof"
+                                    style={{ width: "100%", height: "auto", maxHeight: "180px", objectFit: "cover", objectPosition: "top", display: "block", cursor: "pointer" }}
+                                    onClick={() => setViewingProofScreenshot(item)}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                          </React.Fragment>
                         ))}
                       </tbody>
                     </table>

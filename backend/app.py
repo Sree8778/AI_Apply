@@ -613,7 +613,8 @@ def api_auto_apply_submit():
         return jsonify({"error": "Missing jobUrl"}), 400
 
     try:
-        result = submit_application_headless(api_key, resume_data, job_url, mode)
+        headed = True  # Always launch visible Chromium pop-up browser window on desktop!
+        result = submit_application_headless(api_key, resume_data, job_url, mode, headed=headed)
         return jsonify(result), 200
     except Exception as e:
         import traceback

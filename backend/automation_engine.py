@@ -5,7 +5,22 @@ import requests
 from playwright.sync_api import sync_playwright
 from ai_engine import solve_questions, map_fields_fallback
 
-def submit_application_headless(api_key, resume_data, job_url, mode='hybrid'):
+def safe_fill_element(page, el, val):
+    try:
+        el.fill(val)
+        page.evaluate('''([element, value]) => {
+            const setter = element.tagName === 'TEXTAREA' ? 
+                (Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value') ? Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set : null) :
+                (Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value') ? Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set : null);
+            if (setter) setter.call(element, value);
+            element.dispatchEvent(new Event('input', { bubbles: true }));
+            element.dispatchEvent(new Event('change', { bubbles: true }));
+            element.dispatchEvent(new Event('blur', { bubbles: true }));
+        }''', [el, val])
+    except Exception:
+        pass
+
+def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', headed=False):
     """
     Launches a headless browser to automatically parse, fill, and optionally submit a job application.
     Supports modes: 'manual', 'hybrid', 'auto'.
@@ -22,7 +37,19 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid'):
     log(f"Launching headless browser to apply at: {job_url} [Mode: {mode}]")
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        is_headless = not headed
+        slow_mo_ms = 300 if headed else 0
+        launch_args = ["--start-maximized", "--window-position=50,50", "--window-size=1280,900"] if headed else []
+        if headed:
+            log("🌐 LAUNCHING VISIBLE MICROSOFT EDGE BROWSER WINDOW ON YOUR DESKTOP!")
+            try:
+                browser = p.chromium.launch(channel="msedge", headless=False, slow_mo=slow_mo_ms, args=launch_args)
+            except Exception as edge_err:
+                log(f"Edge channel notice: {edge_err}. Fallback to Chromium window...")
+                browser = p.chromium.launch(headless=False, slow_mo=slow_mo_ms, args=launch_args)
+        else:
+            log("⚡ Running background automation agent...")
+            browser = p.chromium.launch(headless=True)
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         )
@@ -38,6 +65,18 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid'):
             # Wait briefly for dynamic React/Vue ATS forms (Workable, Lever, Ashby, Workday) to mount
             try:
                 page.wait_for_selector("input, textarea, select, button", timeout=5000)
+            except Exception:
+                pass
+
+            # Dismiss Cookie Consent Banner & Backdrop FIRST so overlays do not intercept clicks or block React inputs
+            try:
+                page.evaluate('''() => {
+                    const dialogs = document.querySelectorAll('[data-ui="cookie-consent"], [data-ui="backdrop"], [class*="cookie"]');
+                    dialogs.forEach(el => el.remove());
+                    const acceptBtn = document.querySelector('button[data-ui="cookie-consent-accept"]');
+                    if (acceptBtn) acceptBtn.click();
+                }''')
+                page.wait_for_timeout(500)
             except Exception:
                 pass
 
@@ -110,39 +149,45 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid'):
                 is_github = "github" in label_lower or "github" in name_lower
                 is_website = "website" in label_lower or "portfolio" in label_lower or "website" in name_lower
 
+                full_cand_name = resume_data.get("personal", {}).get("name", "").strip()
+                if " " in full_cand_name:
+                    parsed_first_name = full_cand_name.rsplit(" ", 1)[0]
+                    parsed_last_name = full_cand_name.rsplit(" ", 1)[1]
+                else:
+                    parsed_first_name = full_cand_name
+                    parsed_last_name = ""
+
                 if is_first:
-                    first_name = resume_data.get("personal", {}).get("name", "").split(" ")[0]
-                    el.fill(first_name)
-                    log(f"Filled First Name: {first_name}")
+                    safe_fill_element(page, el, parsed_first_name)
+                    log(f"Filled First Name: {parsed_first_name}")
                 elif is_last:
-                    last_name = resume_data.get("personal", {}).get("name", "").split(" ")[-1]
-                    el.fill(last_name)
-                    log(f"Filled Last Name: {last_name}")
+                    safe_fill_element(page, el, parsed_last_name)
+                    log(f"Filled Last Name: {parsed_last_name}")
                 elif is_name:
                     full_name = resume_data.get("personal", {}).get("name", "")
-                    el.fill(full_name)
+                    safe_fill_element(page, el, full_name)
                     log(f"Filled Full Name: {full_name}")
                 elif is_email:
                     email = resume_data.get("personal", {}).get("email", "")
-                    el.fill(email)
+                    safe_fill_element(page, el, email)
                     log(f"Filled Email: {email}")
                 elif is_phone:
                     phone = resume_data.get("personal", {}).get("phone", "")
-                    el.fill(phone)
+                    safe_fill_element(page, el, phone)
                     log(f"Filled Phone: {phone}")
                 elif is_linkedin:
                     li = resume_data.get("personal", {}).get("linkedin", "")
-                    el.fill(li)
+                    safe_fill_element(page, el, li)
                     log(f"Filled LinkedIn: {li}")
                 elif is_github:
                     gh = resume_data.get("personal", {}).get("github", "")
-                    el.fill(gh)
+                    safe_fill_element(page, el, gh)
                     log(f"Filled GitHub: {gh}")
                 elif is_website:
                     web = resume_data.get("personal", {}).get("website", "")
-                    el.fill(web)
+                    safe_fill_element(page, el, web)
                     log(f"Filled Portfolio: {web}")
-                elif el_type == "file" and ("resume" in label_lower or "cv" in label_lower or "resume" in name_lower):
+                elif el_type == "file":
                     name = resume_data.get("personal", {}).get("name", "Candidate")
                     
                     # Generate temporary PDF local file
@@ -198,7 +243,7 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid'):
 
                 for idx, (el, label) in enumerate(unresolved_elements):
                     ans = answers[idx] if idx < len(answers) else "N/A"
-                    el.fill(ans)
+                    safe_fill_element(page, el, ans)
                     log(f"Solved question: '{label[:30]}...' -> '{ans[:35]}...'")
 
             # 3. Simulate Submission (Only if mode is 'auto')

@@ -240,14 +240,28 @@ def solve_questions(api_key, resume_data, questions, job_description="", company
     summary_text = resume_data.get("summary") or "Experienced professional with software engineering expertise."
     for q in questions:
         ql = q.lower()
-        if "authorized" in ql or "work in" in ql or "sponsorship" in ql or "require" in ql:
+        if "country" in ql or "location" in ql:
+            fallback_answers.append("United States")
+        elif "gender" in ql or "sex" in ql:
+            fallback_answers.append("Male")
+        elif "hispanic" in ql or "latino" in ql or "race" in ql or "ethnicity" in ql:
+            fallback_answers.append("No")
+        elif "veteran" in ql:
+            fallback_answers.append("I am not a protected veteran")
+        elif "disability" in ql:
+            fallback_answers.append("No, I don't have a disability")
+        elif "hear about" in ql or "source" in ql or "how did you" in ql:
+            fallback_answers.append("LinkedIn")
+        elif "sponsorship" in ql:
+            fallback_answers.append("No")
+        elif "authorized" in ql or "legally" in ql or "work in" in ql:
             fallback_answers.append("Yes")
         elif "experience" in ql or "years" in ql:
             fallback_answers.append("6+ years of relevant industry experience.")
         elif "why" in ql or "interest" in ql:
             fallback_answers.append(f"Enthusiastic about bringing core technical expertise to {company_name or 'the team'}.")
         else:
-            fallback_answers.append(summary_text[:120])
+            fallback_answers.append("N/A")
     return fallback_answers
 
 def generate_cover_letter(api_key, resume_data, job_description, company_name="", passcode=""):
