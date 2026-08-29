@@ -38,7 +38,7 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
 
     with sync_playwright() as p:
         is_headless = not headed
-        slow_mo_ms = 300 if headed else 0
+        slow_mo_ms = 800 if headed else 0
         launch_args = ["--start-maximized", "--window-position=50,50", "--window-size=1280,900"] if headed else []
         if headed:
             log("🌐 LAUNCHING VISIBLE MICROSOFT EDGE BROWSER WINDOW ON YOUR DESKTOP!")
@@ -204,7 +204,9 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                         f.write(pdf_content)
 
                     el.set_input_files(temp_pdf_path)
-                    log("Attached PDF resume file.")
+                    log("📎 Attached PDF resume file.")
+                    if headed:
+                        page.wait_for_timeout(1500)
                     
                     try: os.remove(temp_pdf_path)
                     except: pass
@@ -289,6 +291,10 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
 
             candidate_name = resume_data.get("personal", {}).get("name", "Candidate Profile")
             candidate_email = resume_data.get("personal", {}).get("email", "")
+
+            if headed:
+                log("👁️ Form filling complete! Pausing 10 seconds for candidate to inspect live application on screen...")
+                page.wait_for_timeout(10000)
 
             browser.close()
             return {

@@ -1,3 +1,6 @@
+import sys
+import time
+import json
 from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
 import io
@@ -65,8 +68,9 @@ def api_map_dom():
     inputs = data.get('inputs', [])
     resume_data = data.get('resumeData', {})
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         mappings = map_fields_fallback(api_key, inputs, resume_data)
@@ -487,8 +491,9 @@ def api_mock_coach():
     resume_data = data.get('resumeData', {})
     job_description = data.get('jobDescription', '')
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         questions = generate_mock_questions(api_key, resume_data, job_description)
@@ -506,8 +511,9 @@ def api_mock_coach_grade():
     answer = data.get('answer', '')
     resume_data = data.get('resumeData', {})
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         evaluation = grade_mock_answer(api_key, question, answer, resume_data)
@@ -522,8 +528,9 @@ def api_practice_interview_ai_turn():
     api_key = request.headers.get('X-Gemini-Key') or request.json.get('apiKey')
     data = request.json or {}
     
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         text = generate_voice_interview_turn(
@@ -547,8 +554,9 @@ def api_practice_interview_final_feedback():
     api_key = request.headers.get('X-Gemini-Key') or request.json.get('apiKey')
     data = request.json or {}
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         feedback = evaluate_voice_interview(
@@ -570,8 +578,9 @@ def api_interview_buddy():
     question = data.get('question', '')
     resume_data = data.get('resumeData', {})
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         hints = suggest_buddy_answer(api_key, question, resume_data)
@@ -590,8 +599,9 @@ def api_career_write():
     extra_context = data.get('extraContext', '')
     passcode = request.headers.get('X-Passcode') or data.get('passcode', '')
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         draft = generate_career_template(api_key, resume_data, template_type, extra_context, passcode)
@@ -613,7 +623,39 @@ def api_auto_apply_submit():
         return jsonify({"error": "Missing jobUrl"}), 400
 
     try:
-        headed = True  # Always launch visible Chromium pop-up browser window on desktop!
+        headed = bool(data.get('watchLive') is not False and (data.get('watchLive') or data.get('headed') or mode in ['live', 'hybrid', 'manual', 'auto']))
+        
+        # On Windows, launch as an interactive desktop console subprocess so Microsoft Edge opens directly on user's active screen!
+        if headed and sys.platform == "win32":
+            import tempfile
+            import subprocess
+            import time
+
+            input_tmp = os.path.join(tempfile.gettempdir(), f"auto_apply_input_{int(time.time()*1000)}.json")
+            output_tmp = os.path.join(tempfile.gettempdir(), f"auto_apply_output_{int(time.time()*1000)}.json")
+
+            config_payload = {
+                "apiKey": api_key,
+                "resumeData": resume_data,
+                "jobUrl": job_url,
+                "mode": mode
+            }
+            with open(input_tmp, 'w', encoding='utf-8') as f:
+                json.dump(config_payload, f)
+
+            cmd = [sys.executable, "backend/run_edge_gui_standalone.py", input_tmp, output_tmp]
+            proc = subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
+            proc.wait(timeout=120)
+
+            if os.path.exists(output_tmp):
+                with open(output_tmp, 'r', encoding='utf-8') as f:
+                    result = json.load(f)
+                try: os.remove(input_tmp)
+                except: pass
+                try: os.remove(output_tmp)
+                except: pass
+                return jsonify(result), 200
+
         result = submit_application_headless(api_key, resume_data, job_url, mode, headed=headed)
         return jsonify(result), 200
     except Exception as e:
@@ -683,8 +725,9 @@ def api_tailor_resume():
     resume_data = data.get('resumeData', {})
     job_description = data.get('jobDescription', '')
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
     if not resume_data or not job_description:
         return jsonify({"error": "Missing resumeData or jobDescription"}), 400
 
@@ -704,8 +747,9 @@ def api_generate_latex_resume():
     job_description = data.get('jobDescription', '')
     latex_template = data.get('latexTemplate', '')
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         from ai_engine import generate_latex_resume
@@ -725,8 +769,9 @@ def api_rewrite_section():
     job_description = data.get('jobDescription', '')
     custom_instruction = data.get('customInstruction', '')
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         from ai_engine import rewrite_section
@@ -787,8 +832,9 @@ def api_generate_outreach():
     contact_about = data.get('contactAbout', '')
     passcode = request.headers.get('X-Passcode') or data.get('passcode', '')
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
 
     try:
         from ai_engine import generate_personalized_outreach
@@ -806,8 +852,9 @@ def api_parse_job_details():
     page_text = data.get('pageText', '')
     url = data.get('url', '')
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
     if not page_text:
         return jsonify({"error": "No page content provided."}), 400
 
@@ -828,8 +875,9 @@ def api_enhance_section():
     text_to_enhance = data.get('textToEnhance', '')
     job_description = data.get('jobDescription', '')
 
+    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        return jsonify({"error": "Gemini API Key is missing."}), 400
+        api_key = ''
     if not text_to_enhance:
         return jsonify({"error": "No text provided to enhance."}), 400
 
