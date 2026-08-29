@@ -38,15 +38,29 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
 
     with sync_playwright() as p:
         is_headless = not headed
-        slow_mo_ms = 800 if headed else 0
-        launch_args = ["--start-maximized", "--window-position=50,50", "--window-size=1280,900"] if headed else []
+        slow_mo_ms = 600 if headed else 0
+
+        edge_exe_paths = [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+        ]
+        edge_binary = None
+        for ep in edge_exe_paths:
+            if os.path.exists(ep):
+                edge_binary = ep
+                break
+
         if headed:
             log("🌐 LAUNCHING VISIBLE MICROSOFT EDGE BROWSER WINDOW ON YOUR DESKTOP!")
             try:
-                browser = p.chromium.launch(channel="msedge", headless=False, slow_mo=slow_mo_ms, args=launch_args)
+                if edge_binary:
+                    log(f"Using native Microsoft Edge binary: {edge_binary}")
+                    browser = p.chromium.launch(executable_path=edge_binary, headless=False, slow_mo=slow_mo_ms, args=["--start-maximized", "--new-window"])
+                else:
+                    browser = p.chromium.launch(channel="msedge", headless=False, slow_mo=slow_mo_ms, args=["--start-maximized"])
             except Exception as edge_err:
-                log(f"Edge channel notice: {edge_err}. Fallback to Chromium window...")
-                browser = p.chromium.launch(headless=False, slow_mo=slow_mo_ms, args=launch_args)
+                log(f"Edge launch notice: {edge_err}. Fallback to Chromium window...")
+                browser = p.chromium.launch(headless=False, slow_mo=slow_mo_ms, args=["--start-maximized"])
         else:
             log("⚡ Running background automation agent...")
             browser = p.chromium.launch(headless=True)
