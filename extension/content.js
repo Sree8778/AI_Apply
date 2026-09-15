@@ -247,29 +247,58 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     // the known-junk SHAPE, not just a length cutoff, is what tells these
     // two 6-character strings apart correctly.
     const isPlaceholderJunk = (t) => /^-*\s*(none|n\/a|select\.*|choose\.*|please select)\s*-*$/i.test(t);
+    // Upper bound, not just a lower one -- confirmed real on Dover: a field
+    // whose own name/id/placeholder/label are all empty (a raw UUID name,
+    // no native <label>) sat right next to a long disclaimer paragraph
+    // ("...please follow the company page on Linkedin and reach out to our
+    // founding recruiter...") that happened to mention "Linkedin" -- with
+    // no length cap, that whole paragraph became this field's ENTIRE
+    // classification signal, and the plain textKey.includes("linkedin")
+    // check elsewhere in this file matched it, filling a field that isn't
+    // asking for a LinkedIn URL at all with one anyway. A genuine field
+    // label/short custom question is essentially never this long --
+    // disclaimers and instructional blocks are what run this long, so
+    // above the cap this text is treated as unreliable rather than
+    // trusted the way a short, real label is.
+    const isUsableFieldText = (t) => t.length >= 3 && t.length <= 150 && !isPlaceholderJunk(t);
+    // Confirmed real and much more damaging on a live JazzHR/Resumator
+    // form: this SAME length cap must ALSO apply to the primary selector
+    // match below, not just the climb fallback further down. The site's
+    // own whole-form wrapper is literally classed "job-form-fields" --
+    // plural, one wrapper for every field on the page -- which still
+    // matches `[class*="form-field"]` (meant for a single field's own
+    // per-field container, like Ashby's) via plain substring matching.
+    // That match returned real, non-junk text (every field's label
+    // concatenated, 1000+ characters), so the old "non-empty and not
+    // junk" check alone accepted it immediately and never fell through to
+    // climb from a better, more precisely-scoped ancestor -- with EVERY
+    // field's classification signal becoming literally every other
+    // field's label too, "First Name" (the very first, unguarded
+    // classification branch in this file) won for nearly every field on
+    // the page: email, phone, address, city, state, postal, referral
+    // source, desired salary, even a g-recaptcha-response input, all
+    // wrongly filled with the candidate's first name.
     let fieldContainerText = (el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"]')?.innerText || "").trim();
-    if (!fieldContainerText || isPlaceholderJunk(fieldContainerText)) {
-      let climbNode = el.closest('[class*="MuiFormControl"]') || el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"]') || el.parentElement;
+    if (!isUsableFieldText(fieldContainerText)) {
+      // Always starts fresh from the immediate DOM parent -- confirmed
+      // real this must NOT reuse the same closest()-matched node that was
+      // just rejected above as the climb's starting point (an earlier
+      // version of this did, preferring `el.closest('[class*="
+      // MuiFormControl"]')` as a "known scoped" anchor): on the JazzHR
+      // form above, that reused the SAME over-broad "job-form-fields"
+      // wrapper as the starting point, which is already 2 levels past the
+      // correctly-scoped ".form-group" container sitting right at
+      // el.parentElement -- by the time the climb started from there, it
+      // could only go further up into equally- or more-polluted
+      // ancestors, never back down to the one level that actually had the
+      // right, narrowly-scoped text. Starting plain from el.parentElement
+      // reaches the right level in both this case and Dover's (2 hops up
+      // from there).
+      let climbNode = el.parentElement;
       fieldContainerText = "";
       for (let i = 0; i < 4 && climbNode; i++) {
         const t = (climbNode.innerText || "").trim();
-        // Upper bound, not just a lower one -- confirmed real on Dover: a
-        // field whose own name/id/placeholder/label are all empty (a raw
-        // UUID name, no native <label>) sat right next to a long
-        // disclaimer paragraph ("...please follow the company page on
-        // Linkedin and reach out to our founding recruiter...") that
-        // happened to mention "Linkedin" -- with no length cap, that
-        // whole paragraph became this field's ENTIRE classification
-        // signal, and the plain textKey.includes("linkedin") check
-        // elsewhere in this file matched it, filling a field that isn't
-        // asking for a LinkedIn URL at all with one anyway. A genuine
-        // field label/short custom question is essentially never this
-        // long -- disclaimers and instructional blocks are what runs on
-        // this long, so above the cap this is treated as unreliable and
-        // left out of the blob entirely (the field then has no strong
-        // classification signal and is correctly left blank) rather than
-        // trusted the way a short, real label is.
-        if (t.length >= 3 && t.length <= 150 && !isPlaceholderJunk(t)) { fieldContainerText = t; break; }
+        if (isUsableFieldText(t)) { fieldContainerText = t; break; }
         climbNode = climbNode.parentElement;
       }
     }
@@ -1105,12 +1134,21 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       // fields still empty by the time it runs -- with the candidate's own
       // name/email/phone instead of a real answer to the actual question.
       const isTextarea = el.tagName === "TEXTAREA";
-      // First Name
-      if (!isTextarea && (textKey.includes("first name") || textKey.includes("given name") || id.includes("first_name") || name.includes("first_name") || name.includes("fname"))) {
+      // First Name -- excludes "referred"/"referral"/"reference" text:
+      // confirmed real on a live JazzHR posting, "Who referred you to this
+      // position? Enter their first and last name here." is a real,
+      // correctly-scoped, single field's own label (asking about a
+      // REFERRER, not the candidate) that still legitimately contains the
+      // substring "last name" as part of its own genuine wording, not
+      // pollution from a neighboring field -- so the length-cap/container-
+      // scoping fix elsewhere in this file doesn't (and structurally
+      // can't) catch this one. Candidates' own name fields are never
+      // themselves phrased around a third party being referred/referenced.
+      if (!isTextarea && !textKey.includes("referred") && !textKey.includes("referral") && !textKey.includes("reference") && (textKey.includes("first name") || textKey.includes("given name") || id.includes("first_name") || name.includes("first_name") || name.includes("fname"))) {
         if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.firstName); filledStatus.name = true; filledCount++; }
       }
-      // Last Name
-      else if (!isTextarea && (textKey.includes("last name") || textKey.includes("family name") || id.includes("last_name") || name.includes("last_name") || name.includes("lname"))) {
+      // Last Name -- same referral/reference exclusion as First Name above.
+      else if (!isTextarea && !textKey.includes("referred") && !textKey.includes("referral") && !textKey.includes("reference") && (textKey.includes("last name") || textKey.includes("family name") || id.includes("last_name") || name.includes("last_name") || name.includes("lname"))) {
         if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.lastName); filledStatus.name = true; filledCount++; }
       }
       // Full Name -- directLabelText === "name" (confirmed real: Ashby just
