@@ -1676,10 +1676,24 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       if (message && message.action === "autofill") {
         if (message.apiKey) CANDIDATE_PROFILE.apiKey = message.apiKey;
         applyRealProfile(message.profile);
-        fillFromApplicationDefaults();
-        scanAndFillAllFields();
-        fillQuestionsWithAI();
-        sendResponse && sendResponse({ success: true });
+        // fillFromApplicationDefaults() became async (it needs to wait for
+        // react-select-style dropdowns to actually open before it can read
+        // their options -- see the Greenhouse combobox fix). Calling it
+        // without awaiting meant scanAndFillAllFields/fillQuestionsWithAI
+        // started immediately afterward regardless, and sendResponse({
+        // success: true}) fired before ANY of the three had actually
+        // finished -- the popup's "Autofill request processed
+        // successfully" message could show before the page was done being
+        // filled. Not a total failure (all three still ran, just not in
+        // the intended order/timing), but real enough to fix properly now
+        // that it's been noticed.
+        (async () => {
+          await fillFromApplicationDefaults();
+          scanAndFillAllFields();
+          await fillQuestionsWithAI();
+          sendResponse && sendResponse({ success: true });
+        })();
+        return true; // keep the message channel open for the async sendResponse above
       }
       return true;
     });

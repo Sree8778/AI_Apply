@@ -198,12 +198,24 @@ const profileInfo = document.getElementById('profileInfo');
       const tab = tabs[0];
       const url = tab.url || "";
 
-      let platform = "";
-      if (url.includes('greenhouse.io') || url.includes('sandbox.html') || url.includes('5005')) {
-        platform = "Greenhouse Board / Sandbox";
-      } else if (url.includes('lever.co')) {
-        platform = "Lever.co Application";
-      }
+      // content.js is a universal, ATS-agnostic auto-fill engine (confirmed
+      // via extensive real-job testing across Greenhouse, Lever, Ashby,
+      // Workday, Workable, Paylocity, SmartRecruiters, Rippling, Dover,
+      // Zoho Recruit, Gem, Oracle Recruiting Cloud, JazzHR, BreezyHR,
+      // UltiPro/UKG, and more) -- this hardcoded Greenhouse/Lever-only
+      // whitelist was stale from when the extension supported only those
+      // two platforms. Left in place, it silently hid the Autofill button
+      // (and showed "Navigate to a supported job board...") on every other
+      // real ATS platform this engine actually handles, making the
+      // extension look completely non-functional almost everywhere a real
+      // user would actually use it. Only exclude pages injection can never
+      // work on at all (the browser's own internal pages, the extension's
+      // own popup/pages) -- everything else is a page content.js can at
+      // least attempt to scan.
+      const isUnsupportedPage = /^(chrome|edge|about|chrome-extension|devtools):/i.test(url) || !url;
+      let sourceHost = "";
+      try { sourceHost = url ? new URL(url).hostname : ""; } catch (e) {}
+      const platform = isUnsupportedPage ? "" : (sourceHost || "this page");
 
       if (platform) {
         jobSection.style.display = 'block';
