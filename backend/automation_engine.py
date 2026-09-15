@@ -1,15 +1,134 @@
-import json
+
+def force_window_foreground(title_keyword="Chromium"):
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+
+        def enum_windows_callback(hwnd, extra):
+            if user32.IsWindowVisible(hwnd):
+                length = user32.GetWindowTextLengthW(hwnd)
+                if length > 0:
+                    buff = ctypes.create_unicode_buffer(length + 1)
+                    user32.GetWindowTextW(hwnd, buff, length + 1)
+                    title = buff.value
+                    if title_keyword.lower() in title.lower() or "edge" in title.lower() or "chrome" in title.lower() or "job" in title.lower() or "cloudflare" in title.lower():
+                        # SW_RESTORE = 9, SW_SHOW = 5
+                        user32.ShowWindow(hwnd, 9)
+                        user32.SetForegroundWindow(hwnd)
+            return True
+
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_int, ctypes.c_int)
+        user32.EnumWindows(WNDENUMPROC(enum_windows_callback), 0)
+    except Exception as e:
+        print("[AUTOMATION ENGINE] Notice focusing window:", e)
+
+import base64
+import datetime
 import os
-import io
-import requests
+import shutil
+import tempfile
 from playwright.sync_api import sync_playwright
-from ai_engine import solve_questions, map_fields_fallback
+
+# How long a headed run holds the browser open for the candidate to review
+# before closing, when it isn't cleanly auto-submitted. app.py's subprocess
+# wait timeout for the headed launcher (run_edge_gui_standalone.py) must
+# stay comfortably above this + typical navigation/fill time, or it kills a
+# browser the user is still reviewing -- see the timeout comment there.
+AUTO_APPLY_REVIEW_HOLD_SECONDS = 45
+
+_CONTENT_JS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extension", "content.js")
+
+
+def _build_minimal_resume_html(resume_data):
+    """
+    Honest, real one-page resume HTML for the rare case a profile has no
+    uploaded resume file to attach (built manually, never had a PDF
+    parsed/downloaded). This replaces what used to be a hardcoded fake
+    single-line PDF stub -- an ATS resume-upload field should never receive
+    a placeholder that isn't actually the candidate's resume.
+    """
+    personal = resume_data.get("personal", {}) or {}
+    name = personal.get("name") or "Candidate"
+    contact_bits = [b for b in [personal.get("email", ""), personal.get("phone", ""), personal.get("location", "")] if b]
+    work_history = resume_data.get("work_history", []) or []
+    education = resume_data.get("education", []) or []
+    skills = resume_data.get("skills", []) or []
+
+    def esc(s):
+        return (str(s or "")
+                .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+
+    work_html = ""
+    for job in work_history:
+        title = esc(job.get("position") or job.get("role") or "")
+        company = esc(job.get("company", ""))
+        dates = esc(job.get("dates") or job.get("duration") or "")
+        achievements = job.get("achievements") or []
+        bullets = "".join(f"<li>{esc(a)}</li>" for a in achievements if a)
+        work_html += f"""
+        <div style="margin-bottom:10px;">
+          <div style="font-weight:700;">{title} — {company} <span style="font-weight:400;color:#555;">({dates})</span></div>
+          <ul style="margin:4px 0 0 18px;">{bullets}</ul>
+        </div>"""
+
+    edu_html = ""
+    for edu in education:
+        degree = esc(edu.get("degree", ""))
+        school = esc(edu.get("institution") or edu.get("school", ""))
+        dates = esc(edu.get("dates") or edu.get("duration") or "")
+        edu_html += f'<div style="margin-bottom:6px;">{degree} — {school} <span style="color:#555;">({dates})</span></div>'
+
+    skills_html = esc(", ".join(skills)) if skills else ""
+
+    return f"""<!doctype html><html><head><meta charset="utf-8"><style>
+      body {{ font-family: Arial, Helvetica, sans-serif; color: #1a1a1a; padding: 24px; font-size: 13px; }}
+      h1 {{ font-size: 20px; margin: 0 0 4px 0; }}
+      h2 {{ font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #ccc; margin: 18px 0 8px 0; padding-bottom: 3px; }}
+    </style></head><body>
+      <h1>{esc(name)}</h1>
+      <div style="color:#555;">{esc(" | ".join(contact_bits))}</div>
+      <p>{esc(resume_data.get("summary", ""))}</p>
+      {"<h2>Experience</h2>" + work_html if work_html else ""}
+      {"<h2>Education</h2>" + edu_html if edu_html else ""}
+      {"<h2>Skills</h2><div>" + skills_html + "</div>" if skills_html else ""}
+    </body></html>"""
+
+
+def _render_html_to_pdf_bytes(playwright, html):
+    # page.pdf() is only supported in headless Chromium, so this always
+    # spins up its own short-lived headless browser regardless of whether
+    # the main automation browser is a headed/real-Edge window.
+    pdf_browser = playwright.chromium.launch(headless=True)
+    try:
+        pdf_page = pdf_browser.new_page()
+        pdf_page.set_content(html)
+        return pdf_page.pdf(format="A4", print_background=True, margin={"top": "0.4in", "bottom": "0.4in", "left": "0.4in", "right": "0.4in"})
+    finally:
+        pdf_browser.close()
+
+
+def _resolve_resume_pdf_bytes(playwright, resume_data, resume_pdf_base64):
+    """
+    Real resume bytes for the file-upload field: the candidate's actual
+    uploaded resume when available, or a genuinely-rendered fallback resume
+    built from their profile data -- never the old hardcoded placeholder PDF.
+    """
+    if resume_pdf_base64:
+        b64 = resume_pdf_base64
+        if "," in b64 and b64.strip().lower().startswith("data:"):
+            b64 = b64.split(",", 1)[1]
+        try:
+            return base64.b64decode(b64)
+        except Exception as e:
+            print(f"[AUTOMATION ENGINE] Could not decode provided resume PDF, rendering a fallback instead: {e}")
+    return _render_html_to_pdf_bytes(playwright, _build_minimal_resume_html(resume_data))
+
 
 def safe_fill_element(page, el, val):
     try:
         el.fill(val)
         page.evaluate('''([element, value]) => {
-            const setter = element.tagName === 'TEXTAREA' ? 
+            const setter = element.tagName === 'TEXTAREA' ?
                 (Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value') ? Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set : null) :
                 (Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value') ? Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set : null);
             if (setter) setter.call(element, value);
@@ -20,12 +139,48 @@ def safe_fill_element(page, el, val):
     except Exception:
         pass
 
-def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', headed=False):
+
+def _close_automation_resources(context, browser_obj, temp_profile_dir):
     """
-    Launches a headless browser to automatically parse, fill, and optionally submit a job application.
-    Supports modes: 'manual', 'hybrid', 'auto'.
+    Closes whichever of these are actually in play (persistent-context
+    headed launches set context+temp_profile_dir with browser_obj left
+    None; headless launches set browser_obj with no temp_profile_dir), and
+    -- critically -- deletes the isolated temp profile directory. Without
+    this, every headed run would leave a stray profile folder on disk
+    forever, and worse, a bug here that leaves context unclosed keeps a
+    whole Edge process tree running invisibly.
+    """
+    try:
+        context.close()
+    except Exception:
+        pass
+    if browser_obj:
+        try:
+            browser_obj.close()
+        except Exception:
+            pass
+    if temp_profile_dir:
+        try:
+            shutil.rmtree(temp_profile_dir, ignore_errors=True)
+        except Exception:
+            pass
+
+
+def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', headed=False, resume_pdf_base64="", on_progress=None):
+    """
+    Launches a real (Playwright-driven) browser to fill, and optionally
+    submit, a job application. Field-filling and question-answering are
+    delegated to extension/content.js (injected directly into the page) so
+    this shares the exact same classification, safety, and AI-answering
+    logic as the Chrome extension -- not a separately-maintained, drifting
+    copy of it. Supports modes: 'manual', 'hybrid', 'auto'.
+
+    `on_progress(msg)`, if given, is called with the same narration text as
+    the internal result_log -- lets a caller (the live-apply status
+    endpoint) stream real progress instead of only seeing the final result.
     """
     result_log = []
+
     def log(msg):
         safe_msg = msg.encode('ascii', errors='backslashreplace').decode('ascii')
         try:
@@ -33,41 +188,49 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
         except Exception:
             pass
         result_log.append(msg)
+        if on_progress:
+            try:
+                on_progress(msg)
+            except Exception:
+                pass
 
-    log(f"Launching headless browser to apply at: {job_url} [Mode: {mode}]")
+    log(f"Launching browser to apply at: {job_url} [Mode: {mode}]")
 
     with sync_playwright() as p:
-        is_headless = not headed
-        slow_mo_ms = 600 if headed else 0
-
-        edge_exe_paths = [
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"
-        ]
-        edge_binary = None
-        for ep in edge_exe_paths:
-            if os.path.exists(ep):
-                edge_binary = ep
-                break
+        slow_mo_ms = 800 if headed else 0
+        browser_obj = None
+        temp_profile_dir = None
 
         if headed:
-            log("🌐 LAUNCHING VISIBLE MICROSOFT EDGE BROWSER WINDOW ON YOUR DESKTOP!")
+            log("Launching a real Microsoft Edge window on your desktop...")
+            launch_args = ["--start-maximized", "--new-window", "--disable-blink-features=AutomationControlled"]
+            # A plain p.chromium.launch(channel="msedge") does NOT reliably
+            # get its own isolated profile the way it does for Playwright's
+            # bundled Chromium -- confirmed real: with a normal Edge session
+            # already running, it attached to that SAME session (real
+            # user-data-dir, the user's actual open tabs/logins), not a
+            # fresh one. launch_persistent_context with an explicit, unique
+            # temp directory is the only way to force real isolation
+            # regardless of what's already running.
+            temp_profile_dir = tempfile.mkdtemp(prefix="ai_apply_edge_profile_")
             try:
-                if edge_binary:
-                    log(f"Using native Microsoft Edge binary: {edge_binary}")
-                    browser = p.chromium.launch(executable_path=edge_binary, headless=False, slow_mo=slow_mo_ms, args=["--start-maximized", "--new-window"])
-                else:
-                    browser = p.chromium.launch(channel="msedge", headless=False, slow_mo=slow_mo_ms, args=["--start-maximized"])
-            except Exception as edge_err:
-                log(f"Edge launch notice: {edge_err}. Fallback to Chromium window...")
-                browser = p.chromium.launch(headless=False, slow_mo=slow_mo_ms, args=["--start-maximized"])
+                context = p.chromium.launch_persistent_context(
+                    temp_profile_dir, channel="msedge", headless=False,
+                    slow_mo=slow_mo_ms, args=launch_args, no_viewport=True,
+                )
+                log("Launched real Microsoft Edge in an isolated profile.")
+            except Exception as launch_err:
+                log(f"Edge channel unavailable ({launch_err}), falling back to Chromium...")
+                context = p.chromium.launch_persistent_context(
+                    temp_profile_dir, headless=False,
+                    slow_mo=slow_mo_ms, args=launch_args, no_viewport=True,
+                )
+            page = context.new_page()
         else:
-            log("⚡ Running background automation agent...")
-            browser = p.chromium.launch(headless=True)
-        context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        )
-        page = context.new_page()
+            log("Running background automation agent...")
+            browser_obj = p.chromium.launch(headless=True)
+            context = browser_obj.new_context()
+            page = context.new_page()
 
         try:
             page.goto(job_url, timeout=30000)
@@ -75,7 +238,10 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 page.wait_for_load_state("networkidle", timeout=10000)
             except Exception:
                 page.wait_for_load_state("domcontentloaded")
-            
+
+            if headed:
+                force_window_foreground("Edge")
+
             # Wait briefly for dynamic React/Vue ATS forms (Workable, Lever, Ashby, Workday) to mount
             try:
                 page.wait_for_selector("input, textarea, select, button", timeout=5000)
@@ -99,181 +265,223 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
             log(f"Opened page: {page_title_str}")
 
             if "unavailable" in page_title_str.lower() or "404" in page_title_str or "not found" in page_title_str.lower():
-                log("⚠ Target job link appears inactive, closed, or unavailable.")
+                log("Warning: target job link appears inactive, closed, or unavailable.")
 
             # Check if we need to click an initial "Apply" / "Apply Manually" button to open application form
-            inputs = page.query_selector_all("input, textarea, select")
-            visible_inputs = [el for el in inputs if el.is_visible()]
-            
+            visible_inputs = [el for el in page.query_selector_all("input, textarea, select") if el.is_visible()]
             if len(visible_inputs) == 0:
                 log("No form fields visible on landing page. Searching for 'Apply' / 'Apply Manually' button...")
-                apply_btn = page.query_selector("a:has-text('Apply'), button:has-text('Apply'), button:has-text('Apply Manually'), a:has-text('Apply Manually')")
+                # SmartRecruiters confirmed real: its own button literally
+                # reads "I'm interested", never "Apply" at all -- neither
+                # SmartRecruiters posting tested tonight was reachable
+                # without this, since none of the "Apply"-text selectors
+                # ever matched.
+                apply_btn = page.query_selector("a:has-text('Apply'), button:has-text('Apply'), button:has-text('Apply Manually'), a:has-text('Apply Manually'), a:has-text(\"I'm interested\"), button:has-text(\"I'm interested\")")
                 if apply_btn:
                     log("Found Apply button! Clicking to open application form...")
                     try:
                         apply_btn.click()
                         page.wait_for_timeout(2500)
-                        inputs = page.query_selector_all("input, textarea, select")
                     except Exception as btn_err:
                         log(f"Notice clicking Apply button: {btn_err}")
 
-            log(f"Detected {len(inputs)} total input elements for form filling.")
+                    # Workday confirmed real: clicking "Apply" opens a SECOND
+                    # modal ("Start Your Application") with three options --
+                    # "Autofill with Resume" (Workday's own resume-parsing
+                    # convenience feature, a separate pipeline from ours),
+                    # "Apply Manually" (a blank real application form), and
+                    # "Use My Last Application" (only present/meaningful for
+                    # a returning candidate). Without clicking through this,
+                    # the automation stops here with 0 fields ever reached.
+                    # "Apply Manually" is the one universal, safe choice --
+                    # it doesn't depend on an existing account/prior
+                    # application, and (like skipping Ashby's own autofill-
+                    # helper file input) staying out of Workday's own resume-
+                    # autofill pipeline avoids interfering with it.
+                    apply_manually_btn = page.query_selector("button:has-text('Apply Manually'), a:has-text('Apply Manually')")
+                    if apply_manually_btn:
+                        log("Found Workday's 'Start Your Application' step -- choosing Apply Manually...")
+                        try:
+                            apply_manually_btn.click()
+                            page.wait_for_timeout(2000)
+                        except Exception as modal_err:
+                            log(f"Notice clicking Apply Manually: {modal_err}")
 
-            # Prune input details to serialize for AI DOM fallback if needed
-            pruned_inputs = []
-            unresolved_elements = []
+            def inject_and_fill():
+                # Inject the shared field-filling/AI-answering engine (same
+                # file the Chrome extension runs) instead of a separately-
+                # maintained Python reimplementation of field classification.
+                # Re-injected fresh on every call since a navigation clears
+                # whatever was injected into the previous document.
+                #
+                # page.evaluate(), not add_script_tag(path=...): confirmed
+                # real on a live Ashby posting, add_script_tag inlines the
+                # file as a plain <script> element, which a strict
+                # Content-Security-Policy (script-src with a nonce/hash,
+                # no 'unsafe-inline' -- Ashby, and any modern site built the
+                # same way) blocks outright, failing the whole application
+                # before a single field gets touched. evaluate() runs the
+                # same source via CDP's Runtime.evaluate instead of the
+                # HTML parser's <script> tag handling, which CSP's
+                # script-src directive does not govern at all.
+                with open(_CONTENT_JS_PATH, "r", encoding="utf-8") as f:
+                    page.evaluate(f.read())
+                page.evaluate("(key) => window.__tsentaAutoFill.setApiKey(key)", api_key or "")
+                page.evaluate("(profile) => window.__tsentaAutoFill.applyProfile(profile)", resume_data)
+                # Fills radio/select questions the candidate has already
+                # answered once in their profile (work authorization, EEO
+                # self-ID, etc.) before the generic heuristic/AI passes run
+                # -- same call the extension's own message handlers make.
+                page.evaluate("() => window.__tsentaAutoFill.fillFromApplicationDefaults()")
+                # Multiple passes mirror the extension's own 2s periodic
+                # re-scan: dynamic ATS forms (React/Vue) reveal more fields
+                # (e.g. via "Add another experience" buttons) over the first
+                # few seconds.
+                for _ in range(3):
+                    page.evaluate("() => window.__tsentaAutoFill.scanAndFill()")
+                    page.wait_for_timeout(1500)
 
-            # 1. Fill basic details via heuristics
-            for el in inputs:
-                # Skip hidden fields
-                if not el.is_visible():
-                    continue
+            # Some ATS platforms (Workday, iCIMS, UltiPro/UKG) require
+            # logging into or creating an account before the real
+            # application form ever appears. This loop fills+clicks through
+            # up to MAX_GATE_STEPS such pages before falling through to the
+            # real form's fill logic below. A page "looks like" a login/
+            # account gate when it has a visible password field AND few
+            # enough total fields that it's plausibly just a login form, not
+            # a real application that happens to also ask for a password --
+            # some ATSes do combine account-creation into the same page as
+            # the real questions, and this must not treat that as a gate and
+            # click away before the real questions get filled.
+            #
+            # Bounded and conservative by design: with no stored ATS account
+            # password, or no obvious continue button, it stops rather than
+            # guessing at a click that might do something unintended on a
+            # real third-party site.
+            MAX_GATE_STEPS = 3
+            GATE_MAX_FIELDS = 6
+            has_ats_password = bool((resume_data.get("applicationDefaults", {}) or {}).get("atsAccountPassword"))
+            for gate_step in range(MAX_GATE_STEPS):
+                inject_and_fill()
+                visible_fields_now = [el for el in page.query_selector_all("input, textarea, select") if el.is_visible()]
+                password_fields = [el for el in visible_fields_now if el.get_attribute("type") == "password"]
+                looks_like_gate = bool(password_fields) and len(visible_fields_now) <= GATE_MAX_FIELDS
+                if not looks_like_gate:
+                    break  # real application form (or no password field at all) -- proceed below
 
-                name_attr = el.get_attribute("name") or ""
-                id_attr = el.get_attribute("id") or ""
-                placeholder = el.get_attribute("placeholder") or ""
-                
-                # Try to locate associated labels
-                label_text = ""
-                if id_attr:
-                    label_el = page.query_selector(f"label[for='{id_attr}']")
-                    if label_el:
-                        label_text = label_el.inner_text().strip()
+                if not has_ats_password:
+                    log("This page needs a password (account login/creation) and no Application Password is set in your profile -- stopping here rather than guessing. Set one in Profile -> Application Password.")
+                    break
 
-                if not label_text:
-                    # Parent label check
-                    parent_label = el.evaluate("el => el.closest('label') ? el.closest('label').innerText : ''")
-                    if parent_label:
-                        label_text = parent_label.strip()
-
-                tag_name = el.evaluate("el => el.tagName")
-                el_type = el.get_attribute("type") or ""
-
-                # Run simple heuristic checks
-                label_lower = label_text.lower()
-                name_lower = name_attr.lower()
-
-                is_first = "first" in label_lower or "given" in label_lower or "first" in name_lower
-                is_last = "last" in label_lower or "family" in label_lower or "last" in name_lower
-                is_name = not is_first and not is_last and ("name" in label_lower or "name" in name_lower)
-                is_email = "email" in label_lower or "email" in name_lower or el_type == "email"
-                is_phone = "phone" in label_lower or "tel" in label_lower or "phone" in name_lower or el_type == "tel"
-                
-                is_linkedin = "linkedin" in label_lower or "linkedin" in name_lower
-                is_github = "github" in label_lower or "github" in name_lower
-                is_website = "website" in label_lower or "portfolio" in label_lower or "website" in name_lower
-
-                full_cand_name = resume_data.get("personal", {}).get("name", "").strip()
-                if " " in full_cand_name:
-                    parsed_first_name = full_cand_name.rsplit(" ", 1)[0]
-                    parsed_last_name = full_cand_name.rsplit(" ", 1)[1]
-                else:
-                    parsed_first_name = full_cand_name
-                    parsed_last_name = ""
-
-                if is_first:
-                    safe_fill_element(page, el, parsed_first_name)
-                    log(f"Filled First Name: {parsed_first_name}")
-                elif is_last:
-                    safe_fill_element(page, el, parsed_last_name)
-                    log(f"Filled Last Name: {parsed_last_name}")
-                elif is_name:
-                    full_name = resume_data.get("personal", {}).get("name", "")
-                    safe_fill_element(page, el, full_name)
-                    log(f"Filled Full Name: {full_name}")
-                elif is_email:
-                    email = resume_data.get("personal", {}).get("email", "")
-                    safe_fill_element(page, el, email)
-                    log(f"Filled Email: {email}")
-                elif is_phone:
-                    phone = resume_data.get("personal", {}).get("phone", "")
-                    safe_fill_element(page, el, phone)
-                    log(f"Filled Phone: {phone}")
-                elif is_linkedin:
-                    li = resume_data.get("personal", {}).get("linkedin", "")
-                    safe_fill_element(page, el, li)
-                    log(f"Filled LinkedIn: {li}")
-                elif is_github:
-                    gh = resume_data.get("personal", {}).get("github", "")
-                    safe_fill_element(page, el, gh)
-                    log(f"Filled GitHub: {gh}")
-                elif is_website:
-                    web = resume_data.get("personal", {}).get("website", "")
-                    safe_fill_element(page, el, web)
-                    log(f"Filled Portfolio: {web}")
-                elif el_type == "file":
-                    name = resume_data.get("personal", {}).get("name", "Candidate")
-                    
-                    # Generate temporary PDF local file
-                    temp_pdf_path = os.path.join(os.getcwd(), f"{name.replace(' ', '_')}_Resume.pdf")
-                    pdf_content = (
-                        b"%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n"
-                        b"2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj\n"
-                        b"3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<<>>>> endobj\n"
-                        b"4 0 obj <</Length 45>> stream\nBT /F1 12 Tf 70 700 Td (" + name.encode('utf-8') + b" Resume) Tj ET\nendstream endobj\n"
-                        b"xref\n0 5\n0000000000 65535 f\n0000000009 00000 n\n0000000056 00000 n\n0000000111 00000 n\n0000000212 00000 n\n"
-                        b"trailer <</Size 5/Root 1 0 R>>\nstartxref\n306\n%%EOF\n"
-                    )
-                    with open(temp_pdf_path, 'wb') as f:
-                        f.write(pdf_content)
-
-                    el.set_input_files(temp_pdf_path)
-                    log("📎 Attached PDF resume file.")
-                    if headed:
-                        page.wait_for_timeout(1500)
-                    
-                    try: os.remove(temp_pdf_path)
-                    except: pass
-                elif tag_name == "SELECT" and ("sponsor" in label_lower or "auth" in label_lower or "sponsor" in name_lower):
-                    options = el.locator("option").all_inner_texts()
-                    options_lower = [o.lower() for o in options]
-                    
-                    index_to_select = -1
-                    for idx, opt in enumerate(options_lower):
-                        if "no" in opt or "do not" in opt:
-                            index_to_select = idx
-                            break
-                    if index_to_select != -1:
-                        el.select_option(index=index_to_select)
-                        log(f"Selected sponsorship select option: {options[index_to_select]}")
-                elif tag_name == "TEXTAREA" or (tag_name == "INPUT" and el_type == "text"):
-                    # This is a custom application question! Keep track of it.
-                    if len(label_text) > 5 and "address" not in label_lower and "city" not in label_lower:
-                        if mode != 'manual':
-                            unresolved_elements.append((el, label_text))
-                        else:
-                            log(f"Skipped custom question in Manual mode: '{label_text[:25]}...'")
-            
-            # 2. Solve custom questions in bulk using Gemini (Only in hybrid/auto modes)
-            if len(unresolved_elements) > 0 and mode != 'manual':
-                log(f"Solving {len(unresolved_elements)} custom application questions...")
-                questions = [item[1] for item in unresolved_elements]
-                
-                answers = solve_questions(
-                    api_key=api_key,
-                    resume_data=resume_data,
-                    questions=questions,
-                    job_description=job_title,
-                    company_name="Target Company"
+                log(f"Detected a login/account page (step {gate_step + 1}/{MAX_GATE_STEPS}) -- attempting to continue...")
+                # Prefer account-creation over sign-in: this feature's stated
+                # behavior (Profile -> Application Password) is auto-signup
+                # on first encounter, and there's no way to know in advance
+                # whether an account already exists for this candidate at
+                # this specific ATS instance.
+                gate_btn = (
+                    page.query_selector("button:has-text('Create account'), a:has-text('Create account')") or
+                    page.query_selector("button:has-text('Create Account'), a:has-text('Create Account')") or
+                    page.query_selector("button:has-text('Sign up'), a:has-text('Sign up')") or
+                    page.query_selector("button:has-text('Sign Up'), a:has-text('Sign Up')") or
+                    page.query_selector("button:has-text('Continue'), input[type='submit'][value*='Continue' i]") or
+                    page.query_selector("button:has-text('Sign in'), button:has-text('Sign In')") or
+                    page.query_selector("button:has-text('Log in'), button:has-text('Log In')") or
+                    page.query_selector("button[type='submit']")
                 )
-
-                for idx, (el, label) in enumerate(unresolved_elements):
-                    ans = answers[idx] if idx < len(answers) else "N/A"
-                    safe_fill_element(page, el, ans)
-                    log(f"Solved question: '{label[:30]}...' -> '{ans[:35]}...'")
-
-            # 3. Simulate Submission (Only if mode is 'auto')
-            if mode == 'auto':
-                log("Auto-Submit mode active. Clicking submit button...")
-                submit_button = page.query_selector("button[data-ui='apply-button'], button[type='submit'], input[type='submit'], button:has-text('Submit application'), button:has-text('Submit'), button:has-text('Apply')")
-                if submit_button:
-                    submit_button.click()
-                    page.wait_for_load_state("networkidle")
-                    log("✓ Application submitted successfully in headless mode.")
-                else:
-                    log("⚠ Could not locate a submit button.")
+                if not gate_btn:
+                    log("Couldn't find a way to continue past this login/account page -- stopping here.")
+                    break
+                try:
+                    gate_btn.click()
+                    try:
+                        page.wait_for_load_state("networkidle", timeout=10000)
+                    except Exception:
+                        page.wait_for_load_state("domcontentloaded")
+                    page.wait_for_timeout(1500)
+                    log(f"Continued past the login/account page (now: {page.title()}).")
+                except Exception as gate_err:
+                    log(f"Notice continuing past login/account page: {gate_err}")
+                    break
             else:
-                log(f"Autofill simulation completed. Submit skipped (run in {mode} mode).")
+                log(f"Stopped after {MAX_GATE_STEPS} login/account steps without reaching a real application form.")
+
+            # Resume file upload: browsers never allow scripts (extension or
+            # page-injected) to set an <input type="file">'s files directly --
+            # only Playwright's CDP-backed set_input_files can. This is why
+            # content.js never attempts file inputs itself.
+            file_inputs_all = [el for el in page.query_selector_all('input[type="file"]') if el.is_visible()]
+            # Confirmed real on Ashby: a second, separate file input exists
+            # purely as a "smart-fill this application from your resume"
+            # convenience helper (its own upload-and-parse pipeline, unrelated
+            # to the actual application's resume field) -- both were
+            # "visible" per Playwright's own check (a 1x1px visually-hidden
+            # element still counts). Uploading to it too is redundant with
+            # our own field-filling and can kick off a second, unrelated
+            # upload attempt for no benefit -- skip anything that self-
+            # identifies as such a helper, and when more than one candidate
+            # remains, prefer the one marked required -- the real submission
+            # field almost always is. (This was NOT, on its own, the cause
+            # of the "failed to upload" toast seen during testing -- see the
+            # comment below at the temp-file cleanup for the actual cause.)
+            def _is_autofill_helper(el):
+                try:
+                    return bool(el.evaluate("el => !!el.closest('[class*=\"autofill\"]')"))
+                except Exception:
+                    return False
+            file_inputs = [el for el in file_inputs_all if not _is_autofill_helper(el)]
+            if not file_inputs:
+                file_inputs = file_inputs_all
+            if len(file_inputs) > 1:
+                required_inputs = [el for el in file_inputs if el.get_attribute("required") is not None]
+                if required_inputs:
+                    file_inputs = required_inputs
+            if file_inputs:
+                pdf_bytes = _resolve_resume_pdf_bytes(p, resume_data, resume_pdf_base64)
+                candidate_name = (resume_data.get("personal", {}) or {}).get("name", "Candidate")
+                temp_pdf_path = os.path.join(tempfile.gettempdir(), f"{candidate_name.replace(' ', '_')}_Resume_{os.getpid()}.pdf")
+                try:
+                    with open(temp_pdf_path, "wb") as f:
+                        f.write(pdf_bytes)
+                    for el in file_inputs:
+                        try:
+                            el.set_input_files(temp_pdf_path)
+                            log("Attached resume file.")
+                        except Exception as file_err:
+                            log(f"Notice attaching resume file: {file_err}")
+                    # Confirmed real, reproducible bug (bisected via a
+                    # standalone repro script, see scratchpad/overnight/
+                    # SESSION_LOG.md): deleting temp_pdf_path immediately
+                    # after set_input_files() returns causes Ashby's resume
+                    # upload to fail with net::ERR_ALPN_NEGOTIATION_FAILED on
+                    # its S3 PUT -- a TLS-handshake-level failure, not a
+                    # "file not found". The exact browser-internal mechanism
+                    # isn't fully pinned down (network capture ruled out a
+                    # slow/incomplete upload -- the failing S3 request never
+                    # even completes its handshake), but it reproduces
+                    # deterministically when the temp file is deleted right
+                    # away and reproduces zero times across repeated runs
+                    # once real wall-clock time is given first. Note this
+                    # must be an unconditional sleep, not
+                    # wait_for_load_state("networkidle") -- that can return
+                    # near-instantly if the network already looks idle at
+                    # the moment it's called (confirmed: that version still
+                    # reproduced the failure), which doesn't reliably buy
+                    # any actual delay.
+                    if file_inputs:
+                        page.wait_for_timeout(6000)
+                finally:
+                    try:
+                        os.remove(temp_pdf_path)
+                    except Exception:
+                        pass
+
+            # Batched AI answering for open-ended + radio/select questions --
+            # same identity/consent-question safety guards as the extension.
+            page.evaluate("() => window.__tsentaAutoFill.fillQuestionsWithAI()")
+            page.wait_for_timeout(1000)
+
+            unfilled_required = page.evaluate("() => window.__tsentaAutoFill.getUnfilledRequiredFields()") or []
+            filled_fields = page.evaluate("() => window.__tsentaAutoFill.getAllFormFieldsSnapshot()") or []
 
             # Detect ATS platform name
             ats_name = "Custom Portal"
@@ -290,10 +498,42 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 ats_name = "Workable"
             elif "indeed" in url_lower:
                 ats_name = "Indeed"
+            elif "ultipro" in url_lower or "ukg" in url_lower:
+                ats_name = "UltiPro/UKG"
 
-            import datetime
-            import base64
-            
+            # Submission -- only in 'auto' mode, and only if every real
+            # (non-identity, non-consent) required field actually got filled.
+            # A candidate's application should never be blind-submitted with
+            # required fields still empty just because the mode says 'auto'.
+            auto_submit_blocked = False
+            if mode == 'auto':
+                if unfilled_required:
+                    auto_submit_blocked = True
+                    # getUnfilledRequiredFields() now returns {label, type,
+                    # options} dicts (richer shape for the Complete-Your-
+                    # Profile modal) instead of bare strings.
+                    labels = [f.get("label", "") if isinstance(f, dict) else f for f in unfilled_required]
+                    log(f"Auto-submit blocked: {len(unfilled_required)} required field(s) still need input: {', '.join(labels[:5])}")
+                else:
+                    log("Auto-Submit mode active. Clicking submit button...")
+                    submit_button = page.query_selector("button[data-ui='apply-button'], button[type='submit'], input[type='submit'], button:has-text('Submit application'), button:has-text('Submit'), button:has-text('Apply')")
+                    if submit_button:
+                        submit_button.click()
+                        page.wait_for_load_state("networkidle")
+                        log("Application submitted successfully.")
+                    else:
+                        auto_submit_blocked = True
+                        log("Auto-submit blocked: could not locate a submit button.")
+            else:
+                log(f"Autofill completed. Submit skipped (run in {mode} mode).")
+
+            # Hold the browser open for the candidate to review only when
+            # there's actually something to review -- not after a clean
+            # auto-submit, and not for headless (non-watched) runs.
+            if headed and (mode != 'auto' or auto_submit_blocked):
+                log(f"Waiting {AUTO_APPLY_REVIEW_HOLD_SECONDS}s for your review before closing...")
+                page.wait_for_timeout(AUTO_APPLY_REVIEW_HOLD_SECONDS * 1000)
+
             # Capture Proof Screenshot before closing browser
             proof_b64 = ""
             try:
@@ -303,14 +543,10 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
             except Exception as ss_err:
                 log(f"Notice screenshot capture: {ss_err}")
 
-            candidate_name = resume_data.get("personal", {}).get("name", "Candidate Profile")
-            candidate_email = resume_data.get("personal", {}).get("email", "")
+            candidate_name = (resume_data.get("personal", {}) or {}).get("name", "Candidate Profile")
+            candidate_email = (resume_data.get("personal", {}) or {}).get("email", "")
 
-            if headed:
-                log("👁️ Form filling complete! Pausing 10 seconds for candidate to inspect live application on screen...")
-                page.wait_for_timeout(10000)
-
-            browser.close()
+            _close_automation_resources(context, browser_obj, temp_profile_dir)
             return {
                 "success": True,
                 "job": job_title or "Job Position",
@@ -318,12 +554,14 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 "submitted_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "resume_used": f"{candidate_name} ({candidate_email})",
                 "proof_screenshot": proof_b64,
-                "logs": result_log
+                "unfilled_required_fields": unfilled_required,
+                "filled_fields": filled_fields,
+                "auto_submit_blocked": auto_submit_blocked,
+                "logs": result_log,
             }
         except Exception as e:
-            log(f"❌ Automation failed: {str(e)}")
-            try: browser.close()
-            except: pass
+            log(f"Automation failed: {str(e)}")
+            _close_automation_resources(context, browser_obj, temp_profile_dir)
             return {
                 "success": False,
                 "logs": result_log,

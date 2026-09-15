@@ -1,1253 +1,1820 @@
-// content.js - High-Accuracy DOM Autofill Engine
+// Tsenta-Style Production Auto-Apply Content Script (Universal Robust Auto-Fill Engine)
+(function() {
+  console.log("⚡ [Tsenta Engine] Content script active. Universal Robust Auto-Fill initialized.");
 
-// 1. Sync profile details, API keys, and tracked applications between Web Dashboard and Extension Storage
-if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-  const syncInterval = setInterval(() => {
-    try {
-      if (!chrome.runtime || !chrome.runtime.id) {
-        clearInterval(syncInterval);
-        return;
-      }
+  if (window.__tsenta_initialized) return;
+  window.__tsenta_initialized = true;
 
-      const profileStr = localStorage.getItem('ai_apply_profile');
-      const profilesStr = localStorage.getItem('ai_apply_profiles');
-      const activeProfileId = localStorage.getItem('ai_apply_active_profile_id') || 'default';
-      const apiKey = localStorage.getItem('ai_apply_api_key');
-      const appsStr = localStorage.getItem('ai_apply_applications');
-      const appMode = localStorage.getItem('ai_apply_app_mode') || 'hybrid';
-      const jobDesc = localStorage.getItem('ai_apply_job_description');
-      const jobCompany = localStorage.getItem('ai_apply_job_company');
-      const jobTitle = localStorage.getItem('ai_apply_job_title');
-      
-      chrome.storage.local.get(['userProfile', 'profiles', 'activeProfileId', 'apiKey', 'applications', 'appMode', 'jobDescription', 'jobCompany', 'jobTitle'], (result) => {
-        if (chrome.runtime.lastError) {
-          console.warn("[AI-Apply Sync] Sync failed: Extension context invalidated.");
-          clearInterval(syncInterval);
-          return;
-        }
-
-        let needsSync = false;
-        const updates = {};
-        let triggerDashboardSyncEvent = false;
-
-        // Sync Profile
-        if (profileStr) {
-          try {
-            const profileObj = JSON.parse(profileStr);
-            if (JSON.stringify(result.userProfile) !== JSON.stringify(profileObj)) {
-              updates.userProfile = profileObj;
-              needsSync = true;
-            }
-          } catch (e) {}
-        } else if (result.userProfile) {
-          localStorage.setItem('ai_apply_profile', JSON.stringify(result.userProfile));
-        }
-
-        // Sync Profiles List
-        if (profilesStr) {
-          try {
-            const profilesObj = JSON.parse(profilesStr);
-            if (JSON.stringify(result.profiles) !== JSON.stringify(profilesObj)) {
-              updates.profiles = profilesObj;
-              needsSync = true;
-            }
-          } catch (e) {}
-        } else if (result.profiles) {
-          localStorage.setItem('ai_apply_profiles', JSON.stringify(result.profiles));
-        }
-
-        // Sync Active Profile ID
-        if (activeProfileId && result.activeProfileId !== activeProfileId) {
-          updates.activeProfileId = activeProfileId;
-          needsSync = true;
-        } else if (result.activeProfileId && result.activeProfileId !== localStorage.getItem('ai_apply_active_profile_id')) {
-          localStorage.setItem('ai_apply_active_profile_id', result.activeProfileId);
-          if (result.profiles) {
-            const activeProfile = result.profiles.find(p => p.id === result.activeProfileId);
-            if (activeProfile) {
-              localStorage.setItem('ai_apply_profile', JSON.stringify(activeProfile));
-            }
-          }
-        }
-
-        // Sync API Key
-        if (apiKey && result.apiKey !== apiKey) {
-          updates.apiKey = apiKey;
-          needsSync = true;
-        }
-
-        // Sync App Mode
-        if (appMode && result.appMode !== appMode) {
-          updates.appMode = appMode;
-          needsSync = true;
-        } else if (result.appMode && result.appMode !== localStorage.getItem('ai_apply_app_mode')) {
-          localStorage.setItem('ai_apply_app_mode', result.appMode);
-        }
-
-        // Sync Job Description
-        if (jobDesc && result.jobDescription !== jobDesc) {
-          updates.jobDescription = jobDesc;
-          needsSync = true;
-        } else if (result.jobDescription && result.jobDescription !== jobDesc) {
-          localStorage.setItem('ai_apply_job_description', result.jobDescription);
-          triggerDashboardSyncEvent = true;
-        }
-
-        // Sync Job Company
-        if (jobCompany && result.jobCompany !== jobCompany) {
-          updates.jobCompany = jobCompany;
-          needsSync = true;
-        } else if (result.jobCompany && result.jobCompany !== jobCompany) {
-          localStorage.setItem('ai_apply_job_company', result.jobCompany);
-          triggerDashboardSyncEvent = true;
-        }
-
-        // Sync Job Title
-        if (jobTitle && result.jobTitle !== jobTitle) {
-          updates.jobTitle = jobTitle;
-          needsSync = true;
-        } else if (result.jobTitle && result.jobTitle !== jobTitle) {
-          localStorage.setItem('ai_apply_job_title', result.jobTitle);
-          triggerDashboardSyncEvent = true;
-        }
-
-        if (triggerDashboardSyncEvent) {
-          window.dispatchEvent(new CustomEvent('ai_apply_sync'));
-        }
-
-        // Sync Applications (Two-way merged sync)
-        let localApps = [];
-        try { localApps = appsStr ? JSON.parse(appsStr) : []; } catch (e) {}
-        let extApps = result.applications || [];
-
-        if (JSON.stringify(localApps) !== JSON.stringify(extApps)) {
-          const mergedMap = new Map();
-          [...localApps, ...extApps].forEach(app => {
-            if (app && app.id) mergedMap.set(app.id, app);
-          });
-          const mergedApps = Array.from(mergedMap.values()).sort((a, b) => b.id - a.id);
-          
-          updates.applications = mergedApps;
-          localStorage.setItem('ai_apply_applications', JSON.stringify(mergedApps));
-          needsSync = true;
-        }
-
-        if (needsSync) {
-          chrome.storage.local.set(updates, () => {
-            if (chrome.runtime.lastError) {
-              clearInterval(syncInterval);
-              return;
-            }
-            console.log("[AI-Apply Sync] Dashboard and Extension successfully synchronized.");
-          });
-        }
-      });
-    } catch (err) {
-      console.warn("[AI-Apply Sync] Context invalidated, stopping sync interval.");
-      clearInterval(syncInterval);
-    }
-  }, 2000);
-}
-
-// 2. Traverses recursively to find elements inside Shadow DOMs
-function queryAllIncludingShadows(selector, root = document) {
-  const elements = Array.from(root.querySelectorAll(selector));
-  const hasShadows = root.querySelectorAll('*');
-  for (const el of hasShadows) {
-    if (el.shadowRoot) {
-      elements.push(...queryAllIncludingShadows(selector, el.shadowRoot));
-    }
-  }
-  return elements;
-}
-
-// 3. Dispatch helper to trigger dynamic UI framework updates (React/Vue/Angular)
-function triggerInputChange(element, value) {
-  element.value = value;
-  element.dispatchEvent(new Event('input', { bubbles: true }));
-  element.dispatchEvent(new Event('change', { bubbles: true }));
-  // Simulate keyboard stroke events to satisfy validation keyup listeners
-  element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a' }));
-  element.dispatchEvent(new KeyboardEvent('keypress', { bubbles: true, key: 'a' }));
-  element.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'a' }));
-}
-
-// 3. Listen for Autofill Request from Extension Popup
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'autofill') {
-    const profile = request.profile;
-    const apiKey = request.apiKey;
-    const mode = request.mode || 'hybrid';
-
-    performAutofill(profile, apiKey, mode)
-      .then(() => sendResponse({ success: true }))
-      .catch((err) => sendResponse({ success: false, error: err.message }));
-
-    return true; // Keep channel open for async sendResponse
-  }
-});
-
-// 4. Extract Job details heuristically from current page context
-function extractJobContext() {
-  let jobTitle = document.title.split(' - ')[0] || "";
-  let companyName = "Acme Corp"; // Default fallback
-  let jobDescription = "";
-
-  // Common selectors for Job Titles
-  const titleSelectors = ['h1', '.job-title', '.position-title', '.job-header h1'];
-  for (const sel of titleSelectors) {
-    const el = document.querySelector(sel);
-    if (el && el.innerText.trim()) {
-      jobTitle = el.innerText.trim();
-      break;
+  // Tracks exactly which fields OUR code actually set a value on, as opposed
+  // to every input/select/textarea that merely happens to have a non-empty
+  // value on the page (confirmed real: on a job-search listing page with no
+  // application form present, e.g. a stale Workable job link that redirected
+  // to the company's "Job Openings" search page, getAllFormFieldsSnapshot()
+  // was reporting the page's own geo-detected "Location: United States"
+  // filter and a WeChat share widget's hidden input as if this product had
+  // filled them -- which then rendered verbatim on the real Application
+  // Review page as fields "we" filled. Only elements/groups marked here are
+  // eligible to appear in that snapshot.
+  const TSENTA_FILLED_ELEMENTS = new WeakSet();
+  const TSENTA_FILLED_GROUP_NAMES = new Set();
+  function markFilled(el) {
+    if (!el) return;
+    TSENTA_FILLED_ELEMENTS.add(el);
+    if ((el.type === "radio" || el.type === "checkbox") && el.name) {
+      TSENTA_FILLED_GROUP_NAMES.add(el.type + ":" + el.name);
     }
   }
 
-  // Common selectors for Company Name
-  const companySelectors = ['.company-name', '.company', '[class*="companyName"]', '.app-header__logo'];
-  for (const sel of companySelectors) {
-    const el = document.querySelector(sel);
-    if (el && el.innerText.trim()) {
-      companyName = el.innerText.trim();
-      break;
-    }
-  }
-
-  // Common selectors for Job Descriptions
-  const descSelectors = ['#job-description', '.job-description', '#description', '[class*="jobDescription"]', 'article'];
-  for (const sel of descSelectors) {
-    const el = document.querySelector(sel);
-    if (el && el.innerText.trim()) {
-      jobDescription = el.innerText.trim().substring(0, 4000); // Limit to first 4k chars
-      break;
-    }
-  }
-
-  return { jobTitle, companyName, jobDescription };
-}
-
-// 5. Main form-filling coordinator
-async function performAutofill(profile, apiKey, mode = 'hybrid') {
-  sendLog("Parsing page form elements...");
-  const inputs = queryAllIncludingShadows('input, textarea, select');
-  
-  const jobContext = extractJobContext();
-  sendLog(`Detected Job: "${jobContext.jobTitle}" at "${jobContext.companyName}"`);
-
-  // --- PHASE 1: Personal Details, Location, Portfolios, Yes/No Options, Checkboxes ---
-  const confirmPersonal = await showDOMConfirmationOverlay('personal', 'Confirm autofilling personal details, social profile links, work options, and privacy agreements?');
-  
-  if (confirmPersonal) {
-    sendLog("Autofilling personal details and options...");
-    for (const input of inputs) {
-      if (input.type === 'hidden' || input.style.display === 'none' || input.style.visibility === 'hidden') continue;
-      if (input.closest('[style*="display: none"]')) continue;
-
-      const labelText = getLabelText(input).toLowerCase();
-      const inputName = (input.name || '').toLowerCase();
-      const inputId = (input.id || '').toLowerCase();
-
-      const isFirstName = /first.*name/i.test(labelText) || /first.*name/i.test(inputName);
-      const isLastName = /last.*name/i.test(labelText) || /last.*name/i.test(inputName);
-      const isFullName = !isFirstName && !isLastName && (/name/i.test(labelText) || /name/i.test(inputName));
-      const isEmail = /email/i.test(labelText) || /email/i.test(inputName) || input.type === 'email';
-      const isPhone = /phone|tel/i.test(labelText) || /phone|tel/i.test(inputName) || input.type === 'tel';
-      const isLinkedIn = /linkedin/i.test(labelText) || /linkedin/i.test(inputName);
-      const isGitHub = /github/i.test(labelText) || /github/i.test(inputName);
-      const isWebsite = /website|portfolio/i.test(labelText) || /website|portfolio/i.test(inputName);
-      const isLocation = /location|city|residence|address|country|state|zip/i.test(labelText) || /location|city|address|country|state|zip/i.test(inputName);
-
-      if (isFirstName) {
-        const firstName = profile.personal?.name?.split(' ')[0] || profile.personal?.name || '';
-        triggerInputChange(input, firstName);
-        sendLog(`Filled First Name: ${firstName}`);
-      } else if (isLastName) {
-        const lastName = profile.personal?.name?.split(' ').slice(1).join(' ') || 'Doe';
-        triggerInputChange(input, lastName);
-        sendLog(`Filled Last Name: ${lastName}`);
-      } else if (isFullName) {
-        const name = profile.personal?.name || '';
-        triggerInputChange(input, name);
-        sendLog(`Filled Full Name: ${name}`);
-      } else if (isEmail) {
-        const email = profile.personal?.email || '';
-        triggerInputChange(input, email);
-        sendLog(`Filled Email: ${email}`);
-      } else if (isPhone) {
-        const phone = profile.personal?.phone || '';
-        triggerInputChange(input, phone);
-        sendLog(`Filled Phone: ${phone}`);
-      } else if (isLinkedIn) {
-        const li = profile.personal?.linkedin || '';
-        triggerInputChange(input, li);
-        sendLog(`Filled LinkedIn: ${li}`);
-      } else if (isGitHub) {
-        const gh = profile.personal?.github || '';
-        triggerInputChange(input, gh);
-        sendLog(`Filled GitHub: ${gh}`);
-      } else if (isWebsite) {
-        const web = profile.personal?.website || '';
-        triggerInputChange(input, web);
-        sendLog(`Filled Portfolio: ${web}`);
-      } else if (isLocation) {
-        const loc = profile.personal?.location || '';
-        triggerInputChange(input, loc);
-        sendLog(`Filled Location: ${loc}`);
-      } else if (/job.*title|role|position/i.test(labelText) && !isFirstName && !isLastName && !isFullName && !/company/i.test(labelText)) {
-        if (profile.work_history && profile.work_history[0]) {
-          const val = profile.work_history[0].role || '';
-          triggerInputChange(input, val);
-          sendLog(`Filled Experience Job Title: ${val}`);
-        }
-      } else if (/company|employer/i.test(labelText) && !isEmail && !isWebsite) {
-        if (profile.work_history && profile.work_history[0]) {
-          const val = profile.work_history[0].company || '';
-          triggerInputChange(input, val);
-          sendLog(`Filled Experience Company: ${val}`);
-        }
-      } else if (/duties|responsibilities|job.*experience|experience.*description/i.test(labelText)) {
-        if (profile.work_history && profile.work_history[0]) {
-          const val = profile.work_history[0].description || '';
-          triggerInputChange(input, val);
-          sendLog(`Filled Experience Description`);
-        }
-      } else if (/school|university|college|institution/i.test(labelText)) {
-        const val = 'University';
-        triggerInputChange(input, val);
-        sendLog(`Filled Education School: ${val}`);
-      } else if (/degree|major|study/i.test(labelText)) {
-        const val = 'Computer Science';
-        triggerInputChange(input, val);
-        sendLog(`Filled Education Degree: ${val}`);
-      } else if (input.type === 'radio') {
-        const parentQuestion = input.closest('fieldset') || input.closest('div[class*="question"]') || input.closest('.field') || input.parentElement?.parentElement;
-        const questionText = parentQuestion ? (parentQuestion.querySelector('label')?.innerText || parentQuestion.innerText || '').toLowerCase() : '';
-        
-        const isSponsorshipQuestion = /sponsor/i.test(questionText) || /require.*visa/i.test(questionText);
-        const isAuthorizationQuestion = /authorized|eligible.*work|right.*work/i.test(questionText);
-        
-        const radioLabel = (input.value || getLabelText(input) || '').toLowerCase();
-        if (isSponsorshipQuestion) {
-          const isNoValue = /no|false|do not/i.test(radioLabel) || /no|false|do not/i.test(input.value);
-          if (isNoValue) {
-            input.checked = true;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            sendLog(`Selected Sponsorship Radio: No`);
-          }
-        } else if (isAuthorizationQuestion) {
-          const isYesValue = /yes|true/i.test(radioLabel) || /yes|true/i.test(input.value);
-          if (isYesValue) {
-            input.checked = true;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            sendLog(`Selected Authorization Radio: Yes`);
-          }
-        }
-      } else if (input.type === 'checkbox') {
-        const isConsent = /consent|agree|acknowledge|privacy|understand|accept|terms/i.test(labelText) || /consent|agree|acknowledge/i.test(inputName);
-        if (isConsent) {
-          input.checked = true;
-          input.dispatchEvent(new Event('change', { bubbles: true }));
-          sendLog(`Checked Consent Checkbox`);
-        }
-      } else if (input.tagName === 'SELECT') {
-        const options = Array.from(input.options).map(o => o.text.toLowerCase());
-        const isSponsorship = /sponsor/i.test(labelText) || /sponsor/i.test(inputName);
-        const isAuthorization = /authorized|eligible.*work|right.*work/i.test(labelText) || /authorized|eligible/i.test(inputName);
-        
-        if (isSponsorship) {
-          const index = options.findIndex(o => o.includes('no') || o.includes('do not'));
-          if (index !== -1) {
-            input.selectedIndex = index;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            sendLog(`Selected Sponsorship option: "${input.options[index].text}"`);
-          }
-        } else if (isAuthorization) {
-          const index = options.findIndex(o => o.includes('yes') || o.includes('eligible') || o.includes('authorized'));
-          if (index !== -1) {
-            input.selectedIndex = index;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            sendLog(`Selected Authorization option: "${input.options[index].text}"`);
-          }
-        }
-      }
-    }
-  } else {
-    sendLog("Skipped personal details autofill step.", "warn");
-  }
-
-  // --- PHASE 2: Resume & Cover Letter File Upload ---
-  const resumeInputs = inputs.filter(input => input.type === 'file' && (input.id.toLowerCase().includes('resume') || input.name.toLowerCase().includes('resume') || getLabelText(input).toLowerCase().includes('resume') || getLabelText(input).toLowerCase().includes('cv')));
-  const coverLetterInputs = inputs.filter(input => input.type === 'file' && (input.id.toLowerCase().includes('cover') || input.name.toLowerCase().includes('cover') || getLabelText(input).toLowerCase().includes('cover') || getLabelText(input).toLowerCase().includes('letter')));
-
-  if (resumeInputs.length > 0 || coverLetterInputs.length > 0) {
-    const confirmUploads = await showDOMConfirmationOverlay('uploads', `Confirm generating and uploading PDF attachments (${resumeInputs.length ? 'Resume' : ''} ${coverLetterInputs.length ? 'Cover Letter' : ''})?`);
-    if (confirmUploads) {
-      for (const input of resumeInputs) {
-        await uploadResumeFile(input, profile.personal?.name || 'Candidate', profile);
-      }
-      for (const input of coverLetterInputs) {
-        await uploadCoverLetterFile(input, profile.personal?.name || 'Candidate', apiKey, profile, jobContext);
-      }
-    } else {
-      sendLog("Skipped document attachment upload step.", "warn");
-    }
-  }
-
-  // --- PHASE 3: Custom AI Questions ---
-  const customQuestions = [];
-  if (mode !== 'manual') {
-    for (const input of inputs) {
-      if (input.type === 'hidden' || input.style.display === 'none' || input.style.visibility === 'hidden') continue;
-      if (input.closest('[style*="display: none"]')) continue;
-      if (input.type === 'radio' || input.type === 'checkbox' || input.tagName === 'SELECT' || input.type === 'file') continue;
-
-      const labelText = getLabelText(input).toLowerCase();
-      const inputName = (input.name || '').toLowerCase();
-
-      // Check if it is a general text question and not a personal/basic contact field
-      const isBasic = /name|email|phone|tel|linkedin|github|website|portfolio|location|city|address|zip|country/i.test(labelText) || 
-                      /name|email|phone|tel|linkedin|github|website|portfolio|location|city|address|zip|country/i.test(inputName);
-      
-      if (labelText && labelText.length > 5 && !isBasic) {
-        const isCoverLetter = /cover.*letter|motivation|statement/i.test(labelText) || /cover.*letter/i.test(inputName);
-        customQuestions.push({
-          label: getLabelText(input),
-          element: input,
-          isCoverLetter: isCoverLetter
-        });
-      }
-    }
-  }
-
-  if (customQuestions.length > 0) {
-    const confirmQuestions = await showDOMConfirmationOverlay('questions', `Confirm solving and autofilling ${customQuestions.length} custom questions using Gemini AI?`);
-    if (confirmQuestions) {
-      if (!apiKey) {
-        sendLog("⚠ Custom questions skipped: No Gemini API Key configured.", "warn");
-      } else {
-        sendLog(`Solving ${customQuestions.length} custom questions with Gemini...`);
-        const questionLabels = customQuestions.map(q => q.label);
-
-        try {
-          const response = await fetch('http://127.0.0.1:5005/api/solve-questions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Gemini-Key': apiKey
-            },
-            body: JSON.stringify({
-              resumeData: profile,
-              questions: questionLabels,
-              jobDescription: jobContext.jobDescription,
-              companyName: jobContext.companyName
-            })
-          });
-
-          if (!response.ok) throw new Error("AI custom solver failed");
-          const res = await response.json();
-          const answers = res.answers || [];
-
-          for (let idx = 0; idx < customQuestions.length; idx++) {
-            const q = customQuestions[idx];
-            if (q.isCoverLetter) {
-              sendLog("Generating custom Cover Letter text response...");
-              try {
-                const clRes = await fetch('http://127.0.0.1:5005/api/generate-cover-letter', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'X-Gemini-Key': apiKey
-                  },
-                  body: JSON.stringify({
-                    resumeData: profile,
-                    jobDescription: jobContext.jobDescription,
-                    companyName: jobContext.companyName
-                  })
-                });
-                if (clRes.ok) {
-                  const clJson = await clRes.json();
-                  triggerInputChange(q.element, clJson.coverLetter || "");
-                  sendLog("✔ Filled text Cover Letter into textarea.");
-                }
-              } catch (e) {
-                sendLog(`Cover letter generation failed: ${e.message}`, "error");
-              }
-            } else {
-              const ans = answers[idx];
-              if (ans) {
-                triggerInputChange(q.element, ans);
-                sendLog(`[AI Answer] Filled question "${q.label.substring(0, 30)}...": "${ans.substring(0, 30)}..."`);
-              }
-            }
-          }
-          sendLog("✔ Successfully completed AI custom question responses.");
-        } catch (e) {
-          sendLog(`Error solving questions: ${e.message}`, "error");
-        }
-      }
-    } else {
-      sendLog(`Skipped AI question solving for ${customQuestions.length} questions.`, "warn");
-    }
-  }
-
-  // --- Log history ---
-  const newApp = {
-    id: Date.now(),
-    company: jobContext.companyName || "Acme Corp",
-    title: jobContext.jobTitle || "Software Engineer",
-    status: mode === 'auto' ? 'Applied (Auto)' : 'Applied (Review)',
-    date: new Date().toISOString().split('T')[0]
+  // Master Candidate Profile Data. These are PLACEHOLDER defaults only, used
+  // if no real profile ever arrives (e.g. this content script running with
+  // nothing to bind to yet) -- applyRealProfile() below overwrites every
+  // field once the actual candidate profile is available, which is the
+  // normal path (via the extension popup or the live workspace iframe).
+  let CANDIDATE_PROFILE = {
+    firstName: "",
+    lastName: "",
+    fullName: "",
+    email: "",
+    phone: "",
+    linkedin: "",
+    github: "",
+    website: "",
+    location: "",
+    summary: "",
+    // For ATS platforms (Workday, iCIMS, UltiPro/UKG) that require creating
+    // or logging into an account before the real application form appears --
+    // some ask for a username distinct from email, alongside the password.
+    atsAccountPassword: "",
+    username: "",
+    experience: [],
+    education: [],
+    // Kept for the AI open-ended-question answering path below: the app's
+    // native profile schema (personal/summary/work_history/education), as
+    // opposed to this object's own flattened shape, plus the Gemini key
+    // needed to call the backend. Neither is used by the heuristic matchers.
+    rawProfile: null,
+    apiKey: ""
   };
 
-  chrome.storage.local.get(['applications'], (res) => {
-    const currentApps = res.applications || [];
-    const isDuplicate = currentApps.some(app => app.company === newApp.company && app.title === newApp.title && app.date === newApp.date);
-    if (!isDuplicate) {
-      chrome.storage.local.set({
-        applications: [newApp, ...currentApps]
-      }, () => {
-        sendLog(`Logged application for "${newApp.title}" at "${newApp.company}" to local history.`);
+  // Maps this app's real Candidate Profile schema (personal/summary/
+  // work_history/education, as produced by the resume parser and profile
+  // editor) onto CANDIDATE_PROFILE. This is the ONE place real profile data
+  // enters the content script -- both the extension-popup flow
+  // (chrome.runtime message) and the live-workspace iframe flow
+  // (window.postMessage) call this, so neither path can silently keep
+  // stale/hardcoded placeholder data like a previous version of this file did.
+  function applyRealProfile(prof) {
+    if (!prof || typeof prof !== "object") return;
+    CANDIDATE_PROFILE.rawProfile = prof;
+    const personal = prof.personal || {};
+    if (personal.name) {
+      CANDIDATE_PROFILE.fullName = personal.name;
+      const parts = personal.name.trim().split(/\s+/);
+      CANDIDATE_PROFILE.firstName = parts[0] || CANDIDATE_PROFILE.firstName;
+      CANDIDATE_PROFILE.lastName = parts.slice(1).join(" ") || CANDIDATE_PROFILE.lastName;
+    }
+    CANDIDATE_PROFILE.email = personal.email || CANDIDATE_PROFILE.email;
+    CANDIDATE_PROFILE.phone = personal.phone || CANDIDATE_PROFILE.phone;
+    CANDIDATE_PROFILE.linkedin = personal.linkedin || CANDIDATE_PROFILE.linkedin;
+    // github and website used to be conflated into one field, so a "Portfolio
+    // URL" field asking for a personal site got filled with the GitHub link
+    // instead -- real, wrong data on a real Lever application. Kept separate now.
+    CANDIDATE_PROFILE.github = personal.github || CANDIDATE_PROFILE.github;
+    CANDIDATE_PROFILE.website = personal.website || CANDIDATE_PROFILE.website;
+    CANDIDATE_PROFILE.location = personal.location || CANDIDATE_PROFILE.location;
+    CANDIDATE_PROFILE.username = personal.username || CANDIDATE_PROFILE.username;
+    CANDIDATE_PROFILE.atsAccountPassword = (prof.applicationDefaults && prof.applicationDefaults.atsAccountPassword) || CANDIDATE_PROFILE.atsAccountPassword;
+
+    if (typeof prof.summary === "string" && prof.summary.trim()) {
+      CANDIDATE_PROFILE.summary = prof.summary.trim();
+    }
+
+    if (Array.isArray(prof.work_history) && prof.work_history.length) {
+      CANDIDATE_PROFILE.experience = prof.work_history.map((w) => {
+        const dates = w.dates || w.duration || "";
+        const [startDate, endDate] = dates.split(/\s*-\s*|\s+to\s+/i);
+        return {
+          company: w.company || "",
+          title: w.role || w.position || "",
+          startDate: (startDate || "").trim(),
+          endDate: (endDate || "Present").trim(),
+          achievements: Array.isArray(w.achievements) ? w.achievements : [],
+        };
       });
     }
-  });
 
-  // --- PHASE 4: Submit Application ---
-  if (mode === 'auto') {
-    const confirmSubmit = await showDOMConfirmationOverlay('submit', 'Form autofill completed. Proceed to auto-submit this job application now?');
-    if (confirmSubmit) {
-      sendLog("Auto-Submit confirmed. Locating submit button...");
-      const submitBtn = document.querySelector('button[type="submit"], input[type="submit"], button#submit, #submit-button');
-      let foundBtn = submitBtn;
-      if (!foundBtn) {
-        const buttons = Array.from(document.querySelectorAll('button, input[type="button"], input[type="submit"]'));
-        foundBtn = buttons.find(b => {
-          const txt = (b.innerText || b.value || '').toLowerCase();
-          return txt.includes('submit') || txt.includes('apply') || txt.includes('submit application');
-        });
-      }
-      if (foundBtn) {
-        sendLog("Found submit button. Clicking now...");
-        foundBtn.click();
-        sendLog("✓ Application auto-submitted successfully!", "success", true);
+    if (Array.isArray(prof.education) && prof.education.length) {
+      CANDIDATE_PROFILE.education = prof.education.map((e) => ({
+        school: e.institution || e.school || "",
+        degree: e.degree || "",
+        field: e.field || e.major || "",
+        gradYear: e.dates || e.duration || e.year || "",
+      }));
+    }
+
+    // Widget is typically created before real profile data ever arrives
+    // (500ms after page load vs. whenever the extension popup/workspace
+    // sends it) -- refresh its header once real data is actually here,
+    // rather than leaving the avatar/name permanently showing whatever was
+    // true at creation time.
+    refreshWidgetHeader();
+  }
+
+  // Helper: Force native property setter and dispatch comprehensive React/Vue DOM events
+  function setElementValue(el, val, opts) {
+    if (!el || !val) return false;
+    // Location/city fields are frequently backed by an autocomplete widget
+    // (Google Places-style) that listens for blur to check "did the user
+    // actually pick a suggestion?" and wipes free-typed text that wasn't
+    // selected from its dropdown -- confirmed on Lever's own location field,
+    // which silently cleared back to empty right after being blurred.
+    // Skipping the *dispatched* blur event alone isn't enough to avoid this:
+    // scanAndFillAllFields() calls setElementValue (and its el.focus()) on
+    // every field in DOM order in one pass, and location fields commonly sit
+    // earlier in the DOM than name/email/company/etc -- so focusing any
+    // later field naturally blurs this one too, via a REAL browser blur no
+    // "skip the synthetic event" flag can prevent. The only reliable fix is
+    // to never take focus on this element at all, so there's nothing to lose
+    // later in the same pass. This trades "properly validated by their
+    // widget" for "visibly filled for the human to confirm/reselect", which
+    // fits the human-in-the-middle review this app is built around better
+    // than an empty field that's easy to miss.
+    const skipFocus = opts && opts.skipBlur;
+    try {
+      if (!skipFocus) el.focus();
+
+      // Calling HTMLInputElement's native "value" setter with `this` bound
+      // to a <select> (or vice versa) throws "Illegal invocation" -- the
+      // browser enforces the setter's `this` be a genuine instance of the
+      // class it belongs to. Confirmed real: every heuristic match in
+      // scanAndFillAllFields that happened to land on a <select> threw here
+      // instead of setting the value, since this only ever branched
+      // between TEXTAREA and (implicitly) INPUT.
+      const prototype = el.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype
+        : el.tagName === "SELECT" ? window.HTMLSelectElement.prototype
+        : window.HTMLInputElement.prototype;
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
+      if (descriptor && descriptor.set) {
+        descriptor.set.call(el, val);
       } else {
-        sendLog("⚠ Could not locate a submit button on this page.", "warn");
-        sendLog("Form auto-fill process finished!", "success", true);
+        el.value = val;
       }
-    } else {
-      sendLog("Auto-submit skipped by user. Form is filled.", "warn");
-      sendLog("Form auto-fill process finished!", "success", true);
-    }
-  } else {
-    sendLog(`Autofill completed. Submit skipped (run in ${mode.toUpperCase()} mode).`);
-    sendLog("Form auto-fill process finished!", "success", true);
-  }
-}
 
-// Helper to get labels from DOM elements
-function getLabelText(input) {
-  // Check data-automation-id (Workday)
-  const automationId = input.getAttribute('data-automation-id');
-  if (automationId) return automationId;
-
-  // Check aria-label
-  const ariaLabel = input.getAttribute('aria-label');
-  if (ariaLabel) return ariaLabel;
-
-  // Check aria-labelledby
-  const ariaLabelledBy = input.getAttribute('aria-labelledby');
-  if (ariaLabelledBy) {
-    const labelEl = document.getElementById(ariaLabelledBy);
-    if (labelEl && labelEl.innerText.trim()) return labelEl.innerText.trim();
-  }
-
-  if (input.id) {
-    const label = document.querySelector(`label[for="${input.id}"]`);
-    if (label) return label.innerText.trim();
-  }
-  const parent = input.closest('label');
-  if (parent) return parent.innerText.trim();
-
-  // Preceding sibling check
-  const sib = input.previousElementSibling;
-  if (sib && (sib.tagName === 'LABEL' || sib.tagName === 'DIV' || sib.tagName === 'SPAN')) {
-    return sib.innerText.trim();
-  }
-
-  // Check for common parent wrappers containing label texts
-  const formFieldParent = input.closest('.form-group, .field-wrapper, .form-row, [class*="Field"], [class*="Group"]');
-  if (formFieldParent) {
-    const labelEl = formFieldParent.querySelector('label, [class*="Label"]');
-    if (labelEl && labelEl.innerText.trim()) return labelEl.innerText.trim();
-  }
-  
-  return input.placeholder || input.name || "";
-}
-
-// Generate PDF from backend and attach to file input
-async function uploadResumeFile(fileInput, candidateName, profile) {
-  sendLog("Requesting PDF resume attachment...");
-  try {
-    const activeResumeId = profile?.activeResumeId || 'default_resume';
-    const activeResume = profile?.resumes?.find(r => r.id === activeResumeId);
-    const pdfBase64 = activeResume?.pdfBase64 || profile?.pdfBase64;
-
-    let fileToUpload = null;
-
-    if (pdfBase64) {
-      // Decode Base64 Data URL to Blob/File
-      const arr = pdfBase64.split(',');
-      const mime = arr[0].match(/:(.*?);/)[1];
-      const bstr = atob(arr[1]);
-      let n = bstr.length;
-      const u8arr = new Uint8Array(n);
-      while(n--) {
-        u8arr[n] = bstr.charCodeAt(n);
+      if (skipFocus) {
+        // Minimal signal for React/Vue value binding, deliberately excluding
+        // the whole focus/keydown/keyup/blur lifecycle this element never
+        // actually entered.
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        markFilled(el);
+        return true;
       }
-      const blob = new Blob([u8arr], { type: mime });
-      const filename = activeResume ? `${activeResume.name.replace(/\s+/g, '_')}_Resume.pdf` : `${candidateName.replace(' ', '_')}_Resume.pdf`;
-      fileToUpload = new File([blob], filename, { type: 'application/pdf' });
-      sendLog(`✔ Attaching original PDF resume version: "${activeResume?.name || 'Primary'}"`);
-    } else {
-      sendLog("No original PDF source found in profile. Requesting dynamic compilation...");
-      const response = await fetch('http://127.0.0.1:5005/api/generate-pdf', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ name: candidateName })
-      });
 
-      if (!response.ok) throw new Error("Could not fetch compiled PDF");
-
-      const blob = await response.blob();
-      fileToUpload = new File([blob], `${candidateName.replace(' ', '_')}_Resume.pdf`, { type: 'application/pdf' });
-      sendLog("✔ Successfully attached compiled PDF resume.");
+      // Dispatch full event sequence for framework binding (React 16+, Vue 3, Angular)
+      el.dispatchEvent(new Event("focus", { bubbles: true }));
+      el.dispatchEvent(new Event("keydown", { bubbles: true }));
+      el.dispatchEvent(new Event("keypress", { bubbles: true }));
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      el.dispatchEvent(new Event("keyup", { bubbles: true }));
+      el.dispatchEvent(new Event("blur", { bubbles: true }));
+      markFilled(el);
+      return true;
+    } catch (err) {
+      console.warn("Set value error on element:", el, err);
+      try { el.value = val; markFilled(el); } catch(e){}
+      return false;
     }
-
-    if (fileToUpload) {
-      const dt = new DataTransfer();
-      dt.items.add(fileToUpload);
-      fileInput.files = dt.files;
-
-      fileInput.dispatchEvent(new Event('input', { bubbles: true }));
-      fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-  } catch (err) {
-    sendLog(`Error uploading resume: ${err.message}`, 'error');
   }
-}
 
-// Send logs back to popup
-function sendLog(text, logType = 'info', completed = false) {
-  chrome.runtime.sendMessage({
-    action: 'log',
-    text: text,
-    logType: logType,
-    completed: completed
-  });
-}
+  // Cover Letter & Summary Generators
+  function getTailoredCoverLetter(jobTitle = "Position", companyName = "Hiring Team") {
+    return `Dear Hiring Manager at ${companyName},
 
-// ── DOM CO-PILOT STEP-BY-STEP CONFIRMATION OVERLAY ──
-function showDOMConfirmationOverlay(stepName, messageText) {
-  return new Promise((resolve) => {
-    // Remove any existing overlay
-    const existing = document.getElementById('aiapply-co-pilot-overlay');
-    if (existing) existing.remove();
+I am writing to express my strong interest in the ${jobTitle} role. ${CANDIDATE_PROFILE.summary}
 
-    // Create the overlay container
-    const container = document.createElement('div');
-    container.id = 'aiapply-co-pilot-overlay';
-    container.style.cssText = `
-      position: fixed;
-      top: 20px;
-      right: 20px;
-      width: 320px;
-      background: rgba(11, 15, 25, 0.95);
-      border: 2px solid #38bdf8;
-      box-shadow: 0 10px 30px rgba(56, 189, 248, 0.25);
-      border-radius: 12px;
-      padding: 16px;
-      z-index: 999999;
-      color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      backdrop-filter: blur(10px);
-      transition: all 0.3s ease;
-    `;
+My background in full-stack engineering, AI automation, and scalable architecture aligns directly with your team's goals. I look forward to discussing how my experience can contribute to ${companyName}'s success.
 
-    // Title / Header
-    const header = document.createElement('div');
-    header.style.cssText = `
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-      border-bottom: 1px solid rgba(255,255,255,0.1);
-      padding-bottom: 8px;
-    `;
-    header.innerHTML = `
-      <span style="font-weight: 800; font-size: 13px; text-transform: uppercase; color: #38bdf8; letter-spacing: 0.05em;">AI Co-Pilot Step</span>
-      <span style="font-size: 11px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; padding: 2px 6px; border-radius: 4px;">Pending Action</span>
-    `;
-    container.appendChild(header);
+Sincerely,
+${CANDIDATE_PROFILE.fullName}
+${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
+  }
 
-    // Message
-    const msg = document.createElement('div');
-    msg.style.cssText = `
-      font-size: 12px;
-      line-height: 1.4;
-      color: #e2e8f0;
-      margin-bottom: 16px;
-    `;
-    msg.innerText = messageText;
-    container.appendChild(msg);
+  // Builds the same searchable text blob scanAndFillAllFields uses to
+  // classify a field, shared by handlePlusButtons's block-counting pass so
+  // the two never disagree about what counts as a "company" or "school" field.
+  function getFieldTextKey(el) {
+    const id = (el.id || "").toLowerCase();
+    const name = (el.name || "").toLowerCase();
+    const placeholder = (el.placeholder || "").toLowerCase();
+    const labelText = (el.labels && el.labels[0] ? el.labels[0].innerText : "").toLowerCase();
+    const parentText = (el.closest('label, div, p, td, th')?.innerText || "").toLowerCase();
+    const ariaLabel = (el.getAttribute('aria-label') || "").toLowerCase();
+    // Some ATS platforms (confirmed on Ashby) don't put the question label
+    // inside the nearest wrapping <div> -- it sits 2 levels up, outside what
+    // the plain `closest('div')` above reaches, so fields like "Location"
+    // never matched anything and silently stayed blank. Climbing further up
+    // generically is risky (the more ancestor levels you sweep, the more
+    // likely you pull in sibling fields' text too -- that's exactly how the
+    // "employment agreement" question got misfilled with a company name
+    // earlier). Instead, target known per-field container classes these
+    // platforms use, which are scoped to exactly one field's own label +
+    // input already, not a whole section of them.
+    const fieldContainerText = (el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"]')?.innerText || "").toLowerCase();
+    return `${id} ${name} ${placeholder} ${labelText} ${parentText} ${fieldContainerText} ${ariaLabel}`;
+  }
 
-    // Button Row
-    const btnRow = document.createElement('div');
-    btnRow.style.cssText = `
-      display: flex;
-      gap: 10px;
-    `;
+  function countFieldsMatching(predicate) {
+    let count = 0;
+    document.querySelectorAll('input, textarea, select').forEach((el) => {
+      if (predicate(getFieldTextKey(el))) count++;
+    });
+    return count;
+  }
 
-    const confirmBtn = document.createElement('button');
-    confirmBtn.innerText = 'Proceed';
-    confirmBtn.style.cssText = `
-      flex: 1;
-      background: #10b981;
-      color: white;
-      border: none;
-      padding: 8px 12px;
-      border-radius: 6px;
-      font-weight: bold;
-      font-size: 12px;
-      cursor: pointer;
-      text-align: center;
-      transition: background 0.2s;
-    `;
-    confirmBtn.onclick = () => {
-      container.remove();
-      resolve(true);
+  const BACKEND_BASE_URL =
+    (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"))
+      ? "http://127.0.0.1:5005"
+      : "https://ai-apply-backend-6qcy7wtvma-uc.a.run.app";
+
+  // Returns the best human-readable question text for a field, for sending
+  // to the AI -- NOT the lowercased keyword-soup blob getFieldTextKey builds
+  // for classification. Falls through the same sources in roughly the same
+  // priority order, but keeps original casing/punctuation since this becomes
+  // part of an actual prompt, not a substring-match target.
+  function getQuestionLabel(el) {
+    if (el.labels && el.labels[0] && el.labels[0].innerText.trim()) {
+      return el.labels[0].innerText.trim();
+    }
+    // A single fixed-class container match isn't enough -- confirmed real:
+    // Lever wraps custom-question textareas in `.application-field`, which
+    // none of these class-substring selectors match (it doesn't contain the
+    // literal substring "form-field"), so this fell straight through to the
+    // placeholder ("Type your response") and sent that to the AI as if it
+    // were the actual question. Falling back to the nearest div and
+    // climbing a few ancestor levels (same approach getGroupQuestionText
+    // already uses for radio/select questions) finds the real question
+    // text instead.
+    let node = el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset') || el.closest("div");
+    for (let i = 0; i < 4 && node; i++) {
+      const text = (node.innerText || "").trim().replace(/\s+/g, " ");
+      if (text.length >= 8 && text.length < 500) return text;
+      node = node.parentElement;
+    }
+    const ariaLabel = el.getAttribute("aria-label");
+    if (ariaLabel && ariaLabel.trim()) return ariaLabel.trim();
+    if (el.placeholder && el.placeholder.trim() && el.placeholder !== "Start typing...") return el.placeholder.trim();
+    return "";
+  }
+
+  // Self-identification / protected-class questions must NEVER be answered
+  // by AI guess -- not "guessed conservatively", not answered at all. There
+  // is no resume-derivable correct answer to "what is your gender", and a
+  // previous version of the SELECT-dropdown handler below silently defaulted
+  // gender to "Male" and veteran/disability to "No" for every candidate,
+  // which is exactly the kind of wrong-by-default behavior this list exists
+  // to prevent now that radio groups and selects share one answering path.
+  const IDENTITY_QUESTION_PATTERNS = [
+    "gender", "race", "ethnicity", "hispanic", "latino", "veteran",
+    "disability", "disabled", "sexual orientation", "pronoun",
+    "protected class", "transgender",
+  ];
+  function isIdentityQuestion(text) {
+    const t = text.toLowerCase();
+    return IDENTITY_QUESTION_PATTERNS.some((p) => t.includes(p));
+  }
+
+  // Consent is likewise never auto-answered -- not just marketing opt-ins,
+  // but data-processing/privacy consent too (seen as a real radio group,
+  // "Yes, I consent" / "No, I do not consent", on a real Palantir posting).
+  // Whether to agree to something is the candidate's decision to make, not
+  // a fact to infer from their resume the way "years of experience" is.
+  function isConsentQuestion(text) {
+    return text.toLowerCase().includes("consent");
+  }
+
+  // Consent phrasing often lives in the OPTION labels themselves ("Yes, I
+  // consent" / "No, I do not consent" -- confirmed real, Palantir's AI
+  // notetaker question) rather than the question text. getGroupQuestionText
+  // strips option labels out of the question before isConsentQuestion(question)
+  // ever sees them, so that check alone misses exactly the phrasing it exists
+  // to catch -- options must be checked too.
+  function isConsentGroup(question, optionLabels) {
+    return isConsentQuestion(question) || optionLabels.some((o) => isConsentQuestion(o));
+  }
+
+  // Best-effort question text for a GROUP of inputs (a radio group or a
+  // select's own label): starts at `startEl` (typically the nearest
+  // field-container ancestor already found via `closest()`) and climbs up
+  // to 4 levels, at each level computing that node's full text minus each
+  // option's own label. Stops at the first level whose remainder actually
+  // looks like a question (>= 8 chars). A single fixed level isn't enough --
+  // confirmed on a real Lever posting where the immediate
+  // `.application-field` container wraps ONLY the Yes/No option labels
+  // (remainder is empty after stripping them) and the actual question text
+  // ("Are you legally authorized to work...") lives one level further up.
+  function getGroupQuestionText(startEl, optionLabels) {
+    // A <fieldset>'s own <legend> is the group's real, precise question --
+    // semantically exactly what the climb-and-strip logic below is trying
+    // to approximate. Checking it first avoids a real failure mode: a short
+    // legend ("Gender", 6 chars) fails the >= 8 char threshold below, so
+    // the climb skips the fieldset entirely and matches against a much
+    // larger, unrelated ancestor instead -- on a real multi-section form,
+    // that ancestor's text can contain an EARLIER section's question (e.g.
+    // "...legally authorized to work...") and get misclassified as THAT
+    // question instead of this one, silently resolving the wrong stored
+    // Application Defaults value (or none at all) for this field.
+    if (startEl.tagName === "FIELDSET") {
+      const legend = startEl.querySelector(":scope > legend");
+      const legendText = legend ? (legend.innerText || "").trim() : "";
+      if (legendText.length >= 3) return legendText;
+    }
+    let node = startEl;
+    for (let i = 0; i < 4 && node; i++) {
+      let text = (node.innerText || "").trim();
+      optionLabels.forEach((label) => { text = text.split(label).join(" "); });
+      text = text.replace(/\s+/g, " ").trim();
+      if (text.length >= 8) return text;
+      node = node.parentElement;
+    }
+    return "";
+  }
+
+  function findUnansweredRadioGroups() {
+    const byName = {};
+    document.querySelectorAll('input[type="radio"]').forEach((r) => {
+      if (!r.name) return;
+      (byName[r.name] = byName[r.name] || []).push(r);
+    });
+    return Object.values(byName).filter((group) => group.length >= 2 && !group.some((r) => r.checked));
+  }
+
+  // Maps a question's text to the matching Application Defaults field the
+  // candidate has explicitly, previously stated about themselves (see
+  // ProfileEditor.jsx's ApplicationDefaultsSection). This is NOT a guess --
+  // every value here came directly from the candidate's own profile input,
+  // the same "state it once, reuse it everywhere" pattern real competitors
+  // use, completing (not relaxing) the isIdentityQuestion/isConsentGroup
+  // never-guess principle below: identity questions with no stored default
+  // still fall through to that exclusion exactly as before.
+  const APPLICATION_DEFAULT_RULES = [
+    // Confirmed real: a live Greenhouse posting phrased this "legally
+    // ELIGIBLE to work" instead of "authorized" -- the narrower pattern
+    // this replaced matched neither that combobox nor got the question
+    // resolved at all, leaving work authorization silently blank.
+    { pattern: /legally (authorized|eligible) to work/i, get: (d) => d.workAuthorization?.authorizedToWork },
+    { pattern: /require.*sponsorship|sponsorship.*visa|need.*sponsorship/i, get: (d) => d.workAuthorization?.needsSponsorship },
+    { pattern: /citizenship/i, get: (d) => d.citizenship },
+    { pattern: /relocat/i, get: (d) => d.workPreferences?.canRelocate },
+    { pattern: /start.*immediat|available.*start|notice period|earliest.*start/i, get: (d) => d.workPreferences?.startImmediately },
+    { pattern: /reliable transportation|have.*transport/i, get: (d) => d.workPreferences?.hasTransport },
+    { pattern: /in.?person|on.?site|willing to work.*office/i, get: (d) => d.workPreferences?.inPersonOk },
+    { pattern: /accommodation/i, get: (d) => d.workPreferences?.needsAccommodations },
+    { pattern: /previously (worked|employed)|prior employee|former employee/i, get: (d) => d.background?.priorEmployee },
+    // Deliberately narrow: "do you currently hold/have/possess a clearance"
+    // is the fact govClearance actually stores. A DIFFERENT real question --
+    // "are you ELIGIBLE to obtain a clearance" -- asks something we have no
+    // stored answer for (someone can be eligible without currently holding
+    // one), and the bare /security clearance/i pattern this replaced
+    // matched both, giving the eligibility question a governClearance-based
+    // answer that wasn't actually answering what it asked. Confirmed real on
+    // a live Palantir posting that asks both questions back to back.
+    { pattern: /(currently hold|do you have|possess)[^.?]{0,25}security clearance/i, get: (d) => d.background?.govClearance },
+    { pattern: /government (agency|ties|relationship)/i, get: (d) => d.background?.govTies },
+    { pattern: /gender/i, get: (d) => d.voluntarySelfId?.gender },
+    { pattern: /race|ethnicity/i, get: (d) => d.voluntarySelfId?.race },
+    { pattern: /veteran/i, get: (d) => d.voluntarySelfId?.veteranStatus },
+    { pattern: /disabilit/i, get: (d) => d.voluntarySelfId?.disabilityStatus },
+  ];
+
+  // Every Application Defaults value is a plain string (see
+  // EMPTY_APPLICATION_DEFAULTS in ProfileEditor.jsx) -- resolving it against
+  // THIS specific field's real option text needs exact match first, loose
+  // substring match second, and only for values that are themselves clearly
+  // yes/no-shaped, a negation-word bucket match last. Never bucket-match
+  // open-ended values (citizenship, gender, race, veteran/disability
+  // phrasing) -- a wrong bucket guess there would be worse than leaving the
+  // field blank, so those rely on exact/substring matching only.
+  function matchOptionForDefault(storedValue, optionLabels) {
+    if (!storedValue) return null;
+    const normalized = storedValue.trim().toLowerCase();
+    const exact = optionLabels.find((o) => o.trim().toLowerCase() === normalized);
+    if (exact) return exact;
+    const partial = optionLabels.find((o) => {
+      const t = o.trim().toLowerCase();
+      return t.includes(normalized) || normalized.includes(t);
+    });
+    if (partial) return partial;
+    const NEGATION = /\b(not|no|never|cannot|can't|won't|n't|unable|decline|prefer not)\b/i;
+    const storedIsPositive = /^yes\b/i.test(normalized);
+    const storedIsNegative = /^no\b/i.test(normalized);
+    if ((storedIsPositive || storedIsNegative) && optionLabels.length === 2) {
+      const positive = optionLabels.find((o) => !NEGATION.test(o));
+      const negative = optionLabels.find((o) => NEGATION.test(o));
+      if (positive && negative) return storedIsPositive ? positive : negative;
+    }
+    return null;
+  }
+
+  // Runs BEFORE scanAndFillAllFields/fillQuestionsWithAI: fields it fills
+  // become "already answered" for free by the time the AI pass looks at the
+  // page, saving a token call and -- for identity questions specifically --
+  // meaning they get the candidate's own real answer instead of staying
+  // blank forever.
+  // Same normalization the Complete-Your-Profile modal uses when saving a
+  // one-off answer (e.g. "University") that doesn't fit any structured
+  // Application Defaults slot -- must match exactly or a saved answer would
+  // never be found again on a later application.
+  function normalizeQuestionLabel(text) {
+    return (text || "").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+
+  // Structured Application Defaults rules first; a candidate-saved one-off
+  // answer (CompleteProfileModal's savedFieldAnswers, keyed by normalized
+  // question text) second -- this is what makes a field like "Which
+  // university..." get remembered after being answered once, even though
+  // it has no dedicated schema slot the way work authorization does.
+  function resolveApplicationDefaultValue(question, defaults, savedAnswers) {
+    const rule = APPLICATION_DEFAULT_RULES.find((r) => r.pattern.test(question));
+    if (rule) {
+      const value = rule.get(defaults);
+      if (value) return value;
+    }
+    if (savedAnswers) {
+      const saved = savedAnswers[normalizeQuestionLabel(question)];
+      if (saved) return saved;
+    }
+    return null;
+  }
+
+  // Polls for a just-opened ARIA-combobox's rendered options, scoped
+  // strictly to THIS input (never a page-wide role="option" scan --
+  // confirmed real and dangerous: a page can have more than one such
+  // widget, e.g. Greenhouse's own phone-country-code picker sitting right
+  // next to the eligibility questions, and a page-wide scan can find that
+  // completely unrelated, already-mounted ~200-option listbox instead of
+  // "nothing rendered yet" -- clicking whichever one coincidentally
+  // string-matched would silently corrupt an unrelated field). Gives up
+  // and returns an empty array after ~1.5s if nothing scoped ever renders,
+  // which the caller treats as "leave this field blank".
+  async function waitForComboboxOptions(comboInput, maxMs = 1500) {
+    const getScoped = () => {
+      const idScoped = comboInput.id
+        ? [...document.querySelectorAll(`[id^="react-select-${CSS.escape(comboInput.id)}-option"]`)]
+        : [];
+      if (idScoped.length) return idScoped;
+      const ariaControls = comboInput.getAttribute("aria-controls");
+      return ariaControls ? [...(document.getElementById(ariaControls)?.querySelectorAll('[role="option"]') || [])] : [];
     };
+    const start = Date.now();
+    while (Date.now() - start < maxMs) {
+      const found = getScoped();
+      if (found.length) return found;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return [];
+  }
 
-    const skipBtn = document.createElement('button');
-    skipBtn.innerText = 'Skip Step';
-    skipBtn.style.cssText = `
-      background: rgba(255,255,255,0.08);
-      color: #cbd5e1;
-      border: 1px solid rgba(255,255,255,0.15);
-      padding: 8px 12px;
-      border-radius: 6px;
-      font-size: 12px;
-      cursor: pointer;
-      text-align: center;
-      transition: background 0.2s;
-    `;
-    skipBtn.onclick = () => {
-      container.remove();
-      resolve(false);
-    };
+  async function fillFromApplicationDefaults() {
+    const profile = CANDIDATE_PROFILE.rawProfile;
+    if (!profile) return;
+    const defaults = profile.applicationDefaults || {};
+    const savedAnswers = profile.savedFieldAnswers || null;
 
-    btnRow.appendChild(skipBtn);
-    btnRow.appendChild(confirmBtn);
-    container.appendChild(btnRow);
-
-    document.body.appendChild(container);
-  });
-}
-
-// --- UPLOAD COVER LETTER PDF HELPER ---
-async function uploadCoverLetterFile(fileInput, candidateName, apiKey, profile, jobContext) {
-  sendLog("Generating custom Cover Letter text...");
-  try {
-    const clResponse = await fetch('http://127.0.0.1:5005/api/generate-cover-letter', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Gemini-Key': apiKey
-      },
-      body: JSON.stringify({
-        resumeData: profile,
-        jobDescription: jobContext.jobDescription,
-        companyName: jobContext.companyName
-      })
+    findUnansweredRadioGroups().forEach((group) => {
+      const optionLabels = group.map((r) => (r.labels && r.labels[0] ? r.labels[0].innerText : r.value || "").trim()).filter(Boolean);
+      if (optionLabels.length < 2) return;
+      const container = group[0].closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset') || group[0].closest("div");
+      const question = getGroupQuestionText(container, optionLabels);
+      // getGroupQuestionText already enforces its own quality bar per source
+      // (>= 3 chars for a real <fieldset> legend, >= 8 for the generic
+      // climbed-ancestor fallback, "" if neither found anything) -- a second,
+      // flat >= 8 check here would reject a short-but-precise legend like
+      // "Gender" (6 chars) right back out again.
+      if (!question) return;
+      const storedValue = resolveApplicationDefaultValue(question, defaults, savedAnswers);
+      const match = matchOptionForDefault(storedValue, optionLabels);
+      if (!match) return;
+      const idx = optionLabels.indexOf(match);
+      if (idx !== -1) { group[idx].click(); markFilled(group[idx]); }
     });
 
-    if (!clResponse.ok) throw new Error("Could not generate Cover Letter text");
-    const clJson = await clResponse.json();
-    const clText = clJson.coverLetter || "Dear Hiring Manager,\n\nI am excited to apply...";
+    document.querySelectorAll("select").forEach((sel) => {
+      if (sel.disabled) return;
+      const firstOptText = (sel.options[0] && sel.options[0].text || "").trim();
+      const looksUnanswered = sel.selectedIndex <= 0 && /^$|select|choose|please|--/i.test(firstOptText);
+      if (!looksUnanswered) return;
+      const optionLabels = Array.from(sel.options).map((o) => o.text.trim()).filter(Boolean).filter((t) => !/^$|select|choose|please|--/i.test(t));
+      if (optionLabels.length < 2) return;
+      const allOptionTexts = Array.from(sel.options).map((o) => o.text.trim()).filter(Boolean);
+      const question = (sel.labels && sel.labels[0] && sel.labels[0].innerText.trim()) || getGroupQuestionText(sel, allOptionTexts);
+      if (!question || question.length < 4) return;
+      const storedValue = resolveApplicationDefaultValue(question, defaults, savedAnswers);
+      const match = matchOptionForDefault(storedValue, optionLabels);
+      if (!match) return;
+      const opt = Array.from(sel.options).find((o) => o.text.trim() === match);
+      if (opt) {
+        sel.value = opt.value;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        markFilled(sel);
+      }
+    });
 
-    // Prompt user to review/edit the generated cover letter text before compiling PDF!
-    const reviewResult = await showDOMCoverLetterPreviewOverlay(clText);
+    // "Yes"/"No" button-toggle widgets (confirmed real on Ashby: eligibility
+    // questions like "Are you legally authorized to work..." render as two
+    // <button data-option="yes|no"> elements plus a hidden, tabindex=-1
+    // <input type="checkbox"> that only mirrors their state for form
+    // submission -- NOT a real radio group and NOT a checkbox a user would
+    // ever click directly). Confirmed real bug: since this doesn't match the
+    // native-radio-group or <select> handling above, these questions were
+    // silently going unanswered on every Ashby application, including
+    // work-authorization -- exactly the kind of question that must never be
+    // left blank by mistake. Programmatically checking the hidden checkbox
+    // doesn't work here (Ashby's React state is bound to the buttons'
+    // onClick, not the checkbox's checked property) -- the actual visible
+    // button must be clicked, same as a real applicant would.
+    document.querySelectorAll('button[data-option="yes"]').forEach((yesBtn) => {
+      const container = yesBtn.parentElement;
+      const noBtn = container && container.querySelector('button[data-option="no"]');
+      if (!noBtn) return;
+      if (yesBtn.getAttribute("aria-pressed") === "true" || noBtn.getAttribute("aria-pressed") === "true") return;
+      const fieldEntry = yesBtn.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset');
+      const labelEl = fieldEntry && fieldEntry.querySelector("label, legend");
+      const rawQuestion = (labelEl && labelEl.innerText.trim()) || getFieldTextKey(yesBtn).slice(0, 200);
+      if (!rawQuestion) return;
+      // Confirmed real: some of these labels carry a leading legal/policy
+      // disclaimer sentence ahead of the actual question -- e.g. an ADA
+      // accommodation notice ("If you need an accommodation, we'll partner
+      // with you...") sitting in front of an unrelated "can you commit to
+      // office days" question, both containing the word "accommodation".
+      // Matching the whole blob let the disclaimer's keyword hijack the
+      // wrong Application Default rule. The real question is reliably the
+      // last sentence, so match against just that.
+      const questionSentences = rawQuestion.split(/(?<=[.?!])\s+/).filter(Boolean);
+      const question = questionSentences.length ? questionSentences[questionSentences.length - 1] : rawQuestion;
+      const storedValue = resolveApplicationDefaultValue(question, defaults, savedAnswers);
+      if (!storedValue) return;
+      const normalized = storedValue.trim().toLowerCase();
+      const isYes = /^yes\b/i.test(normalized);
+      const isNo = /^no\b/i.test(normalized);
+      if (!isYes && !isNo) return;
+      (isYes ? yesBtn : noBtn).click();
+      const hiddenCheckbox = container.querySelector('input[type="checkbox"]');
+      if (hiddenCheckbox) markFilled(hiddenCheckbox);
+    });
 
-    if (reviewResult.proceed) {
-      sendLog("Compiling Cover Letter into dynamic PDF...");
-      const pdfResponse = await fetch('http://127.0.0.1:5005/api/generate-cover-letter-pdf', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+    // ARIA-combobox dropdowns (react-select and similar libraries --
+    // confirmed real on Greenhouse's newer UI: eligibility/sponsorship
+    // questions render as an <input aria-autocomplete="list"
+    // aria-haspopup="true"> bound to a click-to-open <div role="option">
+    // list, NOT a native <select> -- so neither the native-select handling
+    // above nor a radio group existed to answer them, leaving critical
+    // eligibility questions (work authorization, visa sponsorship) silently
+    // blank on one of the most common ATS platforms in use. This is the
+    // standard WAI-ARIA combobox authoring pattern, not something
+    // Greenhouse-specific, so it should generalize to other sites/
+    // libraries built the same way.
+    //
+    // Fully resolved (opened, waited for its options to render, and
+    // clicked) one at a time, sequentially, before moving to the next
+    // field or returning -- confirmed real this MUST happen this way:
+    // opening the dropdown is an async React state update, and a first
+    // version of this that opened it and left resolving the now-rendered
+    // options to a LATER scanAndFillAllFields pass lost the race every
+    // time, because that same later pass's own main loop focuses other
+    // fields in DOM order first, and react-select closes its menu on
+    // blur -- so by the time anything came back to check, the menu had
+    // already closed again. Awaiting the open here, before this function
+    // (or anything else) touches another field, avoids that race entirely.
+    const comboInputs = [...document.querySelectorAll('input[aria-autocomplete="list"][aria-haspopup="true"]')];
+    for (const comboInput of comboInputs) {
+      if (comboInput.disabled || comboInput.getAttribute("aria-expanded") === "true") continue;
+      // react-select's real DOM nesting (confirmed via live inspection):
+      // <div class="select__value-container"><div class="select__single-
+      // value">Yes</div><div class="select__input-container"><input .../>
+      // </div></div> -- the chosen-value chip is a SIBLING of the input's
+      // own wrapper, not a descendant of it, so climbing from the input
+      // (or its immediate parent, both of whose own classes also contain
+      // "select" and so wrongly self-match a generic '[class*="select"]'
+      // search) never reaches a container that actually contains both.
+      // "value-container" is the specific, minimal common ancestor.
+      const container = comboInput.closest('[class*="value-container"]');
+      // Already answered: react-select swaps the input for a rendered
+      // "single value" chip/text once a choice is made.
+      if (container && container.querySelector('[class*="singleValue"], [class*="single-value"]')) continue;
+      const labelledBy = comboInput.getAttribute("aria-labelledby");
+      const labelEl = (labelledBy && document.getElementById(labelledBy.split(" ")[0])) || (comboInput.labels && comboInput.labels[0]);
+      const question = labelEl ? labelEl.innerText.trim() : "";
+      if (!question) continue;
+      const storedValue = resolveApplicationDefaultValue(question, defaults, savedAnswers);
+      if (!storedValue) continue;
+      // A plain el.click() only dispatches a single synthetic "click"
+      // MouseEvent -- confirmed real that react-select's own open handler
+      // doesn't react to that (aria-expanded stayed "false"), only to a
+      // fuller pointerdown/mousedown/...-/click sequence with real
+      // coordinates and button state, the way an actual mouse click
+      // dispatches. Reusing the coordinates across all the events (not
+      // just letting each default) matters -- react-select reads them to
+      // confirm the down/up pair targeted the same control.
+      const rect = comboInput.getBoundingClientRect();
+      const base = { bubbles: true, cancelable: true, view: window, clientX: rect.x + 5, clientY: rect.y + 5, button: 0 };
+      comboInput.dispatchEvent(new PointerEvent("pointerdown", { ...base, buttons: 1 }));
+      comboInput.dispatchEvent(new MouseEvent("mousedown", { ...base, buttons: 1 }));
+      comboInput.focus();
+      comboInput.dispatchEvent(new PointerEvent("pointerup", { ...base, buttons: 0 }));
+      comboInput.dispatchEvent(new MouseEvent("mouseup", { ...base, buttons: 0 }));
+      comboInput.dispatchEvent(new MouseEvent("click", { ...base, buttons: 0 }));
+
+      const optionEls = await waitForComboboxOptions(comboInput);
+      if (!optionEls.length) continue; // never rendered -- leave blank rather than guess
+      const optionLabels = optionEls.map((o) => o.innerText.trim());
+      const match = matchOptionForDefault(storedValue, optionLabels);
+      const idx = optionLabels.indexOf(match);
+      if (idx !== -1) {
+        optionEls[idx].click();
+        markFilled(comboInput);
+      }
+    }
+
+    // Free-text fields with a saved one-off answer (e.g. a previously-typed
+    // "Preferred Name" or similar) -- structured Application Defaults don't
+    // apply here since there's no fixed option set to match against, only
+    // an exact remembered answer for this exact question.
+    if (savedAnswers) {
+      document.querySelectorAll('input[type="text"], input:not([type]), textarea').forEach((el) => {
+        if (el.value && el.value.trim()) return;
+        if (el.disabled || el.readOnly) return;
+        const label = getQuestionLabel(el);
+        if (label.length < 12) return;
+        const saved = savedAnswers[normalizeQuestionLabel(label)];
+        if (saved) setElementValue(el, saved);
+      });
+    }
+  }
+
+  // Radio groups and <select> dropdowns are the same underlying pattern --
+  // "pick exactly one of a small, known set of options" -- so they're
+  // collected and answered together. Checkboxes are deliberately NOT
+  // included here: a group of checkboxes is usually a genuine multi-select
+  // (e.g. "which languages do you speak") with no resume-derivable answer,
+  // and a lone checkbox is often a marketing/consent opt-in that should stay
+  // the candidate's own choice, not an AI guess. That needs a different,
+  // more careful pass than "pick one of these options" -- not implemented
+  // yet, deliberately, rather than risk the same over-eager-autofill problem
+  // this file has already had to walk back once (see handlePlusButtons).
+  function collectChoiceGroupCandidates() {
+    const candidates = [];
+
+    findUnansweredRadioGroups().forEach((group) => {
+      const optionLabels = group.map((r) => (r.labels && r.labels[0] ? r.labels[0].innerText : r.value || "").trim()).filter(Boolean);
+      if (optionLabels.length < 2) return;
+      const container = group[0].closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset') || group[0].closest("div");
+      const question = getGroupQuestionText(container, optionLabels);
+      // See the matching comment in fillFromApplicationDefaults above --
+      // getGroupQuestionText already enforces its own per-source quality bar.
+      if (!question || isIdentityQuestion(question) || isConsentGroup(question, optionLabels)) return;
+      candidates.push({ type: "radio", elements: group, optionLabels, question });
+    });
+
+    document.querySelectorAll("select").forEach((sel) => {
+      if (sel.disabled) return;
+      // A native <select> always reports SOME value (defaulting to its first
+      // option), so `!sel.value` can't tell "unanswered" from "genuinely the
+      // first real choice" -- treat it as unanswered only if that first
+      // option itself reads like a placeholder ("Select...", "Choose one", a
+      // blank string, etc.), the same signal a human relies on visually.
+      const firstOptText = (sel.options[0] && sel.options[0].text || "").trim();
+      const looksUnanswered = sel.selectedIndex <= 0 && /^$|select|choose|please|--/i.test(firstOptText);
+      if (!looksUnanswered) return;
+      const optionLabels = Array.from(sel.options).map((o) => o.text.trim()).filter(Boolean).filter((t) => !/^$|select|choose|please|--/i.test(t));
+      // A genuine single-choice question (yes/no, work auth, EEO category)
+      // has a handful of options. A large option count means this is really
+      // an autocomplete-backed picker (school name, country, timezone --
+      // confirmed real: a university-search <select> with 300+ options on
+      // Palantir's Lever posting) where "the answer" isn't a fixed choice
+      // the AI should pick blind -- it's a search the candidate types into.
+      if (optionLabels.length < 2 || optionLabels.length > 20) return;
+      // Not getQuestionLabel(sel): a <select>'s own innerText includes every
+      // <option> (placeholder included), so the FIRST ancestor container
+      // getQuestionLabel would fall back to almost always "succeeds" with
+      // that option-list text itself rather than the real question one level
+      // further up -- confirmed real on Lever's "how did you hear about
+      // this opportunity" select, whose closest field-entry container's text
+      // is just "Select...\nAgency or Non-Palantir Recruiter\n...". Stripping
+      // ALL option text (including the placeholder, which optionLabels
+      // itself deliberately excludes) while climbing from the <select>
+      // itself is what actually isolates the question.
+      const allOptionTexts = Array.from(sel.options).map((o) => o.text.trim()).filter(Boolean);
+      const question = (sel.labels && sel.labels[0] && sel.labels[0].innerText.trim()) || getGroupQuestionText(sel, allOptionTexts);
+      if (!question || question.length < 4 || isIdentityQuestion(question) || isConsentGroup(question, optionLabels)) return;
+      candidates.push({ type: "select", element: sel, optionLabels, question });
+    });
+
+    return candidates;
+  }
+
+  // Answers genuinely open-ended screening questions (e.g. "Describe your
+  // experience with X", "Why do you want to work here?") AND single-choice
+  // radio/select questions (e.g. "Are you authorized to work in the US?")
+  // that the field heuristics above correctly leave blank/unanswered, since
+  // no keyword match can know what to put there. Runs AFTER the heuristic
+  // pass, only on fields still empty/unanswered, and only once per page --
+  // this batches everything into one Gemini call (not one per field:
+  // /api/solve-questions takes the whole list of questions -- and, for
+  // choice questions, their exact option text -- and returns answers in the
+  // same order), and there's no point retrying every 2s on the same
+  // still-unanswered fields once the first attempt already ran (succeeded,
+  // failed, or found nothing to do).
+  let aiAnsweringAttempted = false;
+  let aiAnsweringInProgress = false;
+  async function fillQuestionsWithAI() {
+    if (aiAnsweringAttempted || aiAnsweringInProgress) return;
+    if (!CANDIDATE_PROFILE.apiKey || !CANDIDATE_PROFILE.rawProfile) return;
+
+    const textCandidates = [];
+    document.querySelectorAll('input[type="text"], input:not([type]), textarea').forEach((el) => {
+      if (el.value && el.value.trim()) return;
+      if (el.disabled || el.readOnly) return;
+      const label = getQuestionLabel(el);
+      // Require a real question-shaped label (short labels are almost always
+      // a mis-detected decorative/structural field, not an actual question,
+      // and would just waste a slot in the batch for a junk "question").
+      if (label.length < 12) return;
+      // Honeypot guard -- see the matching comment in scanAndFillAllFields.
+      // Belt-and-suspenders here too: an AI given this exact label might
+      // recognize "do not enter if you're human" and decline on its own,
+      // but a deterministic skip shouldn't depend on that.
+      if (/for robots|bots only|leave.{0,10}blank|do not (enter|fill)|don't (enter|fill)/i.test(label.toLowerCase())) return;
+      textCandidates.push({ el, label });
+    });
+
+    const choiceCandidates = collectChoiceGroupCandidates();
+
+    if (!textCandidates.length && !choiceCandidates.length) { aiAnsweringAttempted = true; return; }
+
+    aiAnsweringAttempted = true;
+    aiAnsweringInProgress = true;
+    const allQuestions = [...textCandidates.map((c) => c.label), ...choiceCandidates.map((c) => c.question)];
+    const allOptions = [...textCandidates.map(() => null), ...choiceCandidates.map((c) => c.optionLabels)];
+    console.log(`⚡ [Tsenta Engine] Sending ${allQuestions.length} question(s) to AI (${choiceCandidates.length} multiple-choice):`, allQuestions);
+    try {
+      const res = await fetch(`${BACKEND_BASE_URL}/api/solve-questions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Gemini-Key": CANDIDATE_PROFILE.apiKey },
         body: JSON.stringify({
-          name: candidateName,
-          text: reviewResult.text
-        })
+          resumeData: CANDIDATE_PROFILE.rawProfile,
+          questions: allQuestions,
+          options: allOptions,
+        }),
+      });
+      if (!res.ok) {
+        console.warn("[Tsenta Engine] AI question-answering request failed:", res.status);
+        return;
+      }
+      const data = await res.json();
+      const answers = data.answers || [];
+
+      textCandidates.forEach((c, i) => {
+        if (answers[i]) setElementValue(c.el, answers[i]);
       });
 
-      if (!pdfResponse.ok) throw new Error("Could not compile Cover Letter PDF");
-      const blob = await pdfResponse.blob();
-      const file = new File([blob], `${candidateName.replace(' ', '_')}_CoverLetter.pdf`, { type: 'application/pdf' });
-
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      fileInput.files = dt.files;
-
-      fileInput.dispatchEvent(new Event('input', { bubbles: true }));
-      fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-      
-      sendLog("✔ Successfully attached Cover Letter PDF.");
-    } else {
-      sendLog("Skipped Cover Letter PDF upload step.", "warn");
-    }
-  } catch (err) {
-    sendLog(`Error uploading cover letter: ${err.message}`, 'error');
-  }
-}
-
-// ── DOM CO-PILOT COVER LETTER PREVIEW OVERLAY ──
-function showDOMCoverLetterPreviewOverlay(coverLetterText) {
-  return new Promise((resolve) => {
-    const existing = document.getElementById('aiapply-co-pilot-overlay');
-    if (existing) existing.remove();
-
-    const container = document.createElement('div');
-    container.id = 'aiapply-co-pilot-overlay';
-    container.style.cssText = `
-      position: fixed;
-      top: 20px;
-      right: 20px;
-      width: 380px;
-      background: rgba(11, 15, 25, 0.98);
-      border: 2px solid #38bdf8;
-      box-shadow: 0 10px 30px rgba(56, 189, 248, 0.25);
-      border-radius: 12px;
-      padding: 16px;
-      z-index: 999999;
-      color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      backdrop-filter: blur(10px);
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    `;
-
-    const header = document.createElement('div');
-    header.style.cssText = `
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid rgba(255,255,255,0.1);
-      padding-bottom: 8px;
-    `;
-    header.innerHTML = `
-      <span style="font-weight: 800; font-size: 13px; text-transform: uppercase; color: #38bdf8; letter-spacing: 0.05em;">Review Cover Letter</span>
-      <span style="font-size: 11px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; padding: 2px 6px; border-radius: 4px;">AI Generated</span>
-    `;
-    container.appendChild(header);
-
-    const desc = document.createElement('div');
-    desc.style.fontSize = '11px';
-    desc.style.color = '#cbd5e1';
-    desc.innerText = 'Review/Edit the cover letter text below. Click Proceed to compile it to PDF and upload it.';
-    container.appendChild(desc);
-
-    const textReview = document.createElement('textarea');
-    textReview.id = 'aiapply-cl-editor';
-    textReview.value = coverLetterText;
-    textReview.style.cssText = `
-      width: 100%;
-      height: 180px;
-      box-sizing: border-box;
-      background: rgba(15, 23, 42, 0.8);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      border-radius: 6px;
-      padding: 8px;
-      color: #e2e8f0;
-      font-size: 11px;
-      line-height: 1.4;
-      resize: vertical;
-      outline: none;
-      font-family: inherit;
-    `;
-    container.appendChild(textReview);
-
-    const btnRow = document.createElement('div');
-    btnRow.style.cssText = `
-      display: flex;
-      gap: 10px;
-    `;
-
-    const confirmBtn = document.createElement('button');
-    confirmBtn.innerText = 'Proceed with PDF';
-    confirmBtn.style.cssText = `
-      flex: 1;
-      background: #10b981;
-      color: white;
-      border: none;
-      padding: 8px 12px;
-      border-radius: 6px;
-      font-weight: bold;
-      font-size: 12px;
-      cursor: pointer;
-      text-align: center;
-    `;
-    confirmBtn.onclick = () => {
-      const editedText = textReview.value;
-      container.remove();
-      resolve({ proceed: true, text: editedText });
-    };
-
-    const skipBtn = document.createElement('button');
-    skipBtn.innerText = 'Skip Upload';
-    skipBtn.style.cssText = `
-      background: rgba(255,255,255,0.08);
-      color: #cbd5e1;
-      border: 1px solid rgba(255,255,255,0.15);
-      padding: 8px 12px;
-      border-radius: 6px;
-      font-size: 12px;
-      cursor: pointer;
-      text-align: center;
-    `;
-    skipBtn.onclick = () => {
-      container.remove();
-      resolve({ proceed: false, text: coverLetterText });
-    };
-
-    btnRow.appendChild(skipBtn);
-    btnRow.appendChild(confirmBtn);
-    container.appendChild(btnRow);
-
-    document.body.appendChild(container);
-  });
-}
-
-// ── FLOATING WIDGET CO-PILOT INTERFACE ──
-function injectFloatingCoPilot(profile, apiKey, initialMode = 'hybrid', profiles = [], activeProfileId = 'default') {
-  if (document.getElementById('aiapply-orb-widget')) return;
-
-  const style = document.createElement('style');
-  style.innerHTML = `
-    @keyframes orb-pulse {
-      0% { box-shadow: 0 0 10px rgba(56, 189, 248, 0.4); }
-      50% { box-shadow: 0 0 25px rgba(56, 189, 248, 0.8); }
-      100% { box-shadow: 0 0 10px rgba(56, 189, 248, 0.4); }
-    }
-    .aiapply-console-log {
-      font-family: monospace;
-      font-size: 10px;
-      line-height: 1.4;
-      padding: 6px;
-      background: rgba(15, 23, 42, 0.6);
-      border-radius: 6px;
-      max-height: 120px;
-      overflow-y: auto;
-      margin-top: 10px;
-      color: #38bdf8;
-      border: 1px solid rgba(56, 189, 248, 0.2);
-    }
-  `;
-  document.head.appendChild(style);
-
-  const orb = document.createElement('div');
-  orb.id = 'aiapply-orb-widget';
-  orb.style.cssText = `
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #0284c7, #0369a1);
-    border: 2px solid #38bdf8;
-    box-shadow: 0 0 15px rgba(56, 189, 248, 0.5);
-    z-index: 999998;
-    cursor: pointer;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    color: white;
-    font-weight: bold;
-    font-size: 20px;
-    animation: orb-pulse 2s infinite;
-    user-select: none;
-    transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-  `;
-  orb.innerHTML = `🤖`;
-
-  const panel = document.createElement('div');
-  panel.id = 'aiapply-panel-widget';
-  panel.style.cssText = `
-    position: fixed;
-    bottom: 90px;
-    right: 20px;
-    width: 320px;
-    background: rgba(11, 15, 25, 0.96);
-    border: 2px solid #38bdf8;
-    box-shadow: 0 10px 40px rgba(56, 189, 248, 0.3);
-    border-radius: 16px;
-    padding: 16px;
-    z-index: 999998;
-    color: #f8fafc;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    backdrop-filter: blur(10px);
-    display: none;
-    flex-direction: column;
-    gap: 12px;
-    transition: all 0.3s ease;
-  `;
-
-  panel.innerHTML = `
-    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px;">
-      <span style="font-weight: 800; font-size: 13px; text-transform: uppercase; color: #38bdf8; letter-spacing: 0.05em;">AI Co-Pilot Dashboard</span>
-      <span style="font-size: 11px; background: #10b981; color: white; padding: 2px 6px; border-radius: 4px;">Connected</span>
-    </div>
-    
-    <div>
-      <div style="font-size: 11px; text-transform: uppercase; color: rgba(255,255,255,0.4); margin-bottom: 4px;">Candidate Profile</div>
-      <select id="widget-profile-select" style="width: 100%; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 6px; padding: 6px; color: white; font-size: 12px; outline: none; cursor: pointer; margin-bottom: 6px;">
-        ${profiles.map(p => `<option value="${p.id}" ${p.id === activeProfileId ? 'selected' : ''}>${p.name}</option>`).join('')}
-      </select>
-      <div id="widget-profile-details" style="font-size: 11px; color: #cbd5e1; padding-left: 2px;">
-        Active: <strong>${profile.personal?.name || 'Candidate'}</strong> (${profile.personal?.email || ''})
-      </div>
-    </div>
-
-    <div>
-      <div style="font-size: 11px; text-transform: uppercase; color: rgba(255,255,255,0.4); margin-bottom: 4px;">Automation Mode</div>
-      <select id="widget-mode-select" style="width: 100%; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 6px; padding: 6px; color: white; font-size: 12px; outline: none; cursor: pointer;">
-        <option value="manual" ${initialMode === 'manual' ? 'selected' : ''}>Manual (Contact details + Resume only)</option>
-        <option value="hybrid" ${initialMode === 'hybrid' ? 'selected' : ''}>Hybrid (Review filled questions)</option>
-        <option value="auto" ${initialMode === 'auto' ? 'selected' : ''}>Auto (Full Auto-Submit)</option>
-      </select>
-    </div>
-
-    <button id="widget-autofill-btn" style="width: 100%; background: linear-gradient(135deg, #38bdf8, #0284c7); color: white; border: none; padding: 10px; border-radius: 8px; font-weight: bold; font-size: 13px; cursor: pointer; text-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: all 0.2s;">
-      🚀 Run Auto-Fill Form
-    </button>
-
-    <button id="widget-voice-btn" style="width: 100%; background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); padding: 8px; border-radius: 8px; font-weight: bold; font-size: 12px; cursor: pointer; transition: all 0.2s;">
-      🎙 Start Live Interview Assist
-    </button>
-
-    <div id="widget-transcription-box" style="display: none; font-size: 11px; color: #a7f3d0; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.2); padding: 8px; border-radius: 6px;"></div>
-
-    <div style="font-size: 11px; text-transform: uppercase; color: rgba(255,255,255,0.4); margin-bottom: -4px;">Co-Pilot Activity Logs</div>
-    <div id="widget-logs" class="aiapply-console-log">Ready for action.</div>
-    <div style="text-align: center; margin-top: 6px;">
-      <button id="widget-hide-site-btn" style="background: transparent; border: none; color: rgba(255,255,255,0.35); font-size: 10px; cursor: pointer; text-decoration: underline; transition: color 0.2s;">
-        Hide bot icon on this website
-      </button>
-    </div>
-  `;
-
-  document.body.appendChild(orb);
-  document.body.appendChild(panel);
-
-  orb.onclick = () => {
-    if (panel.style.display === 'none' || !panel.style.display) {
-      panel.style.display = 'flex';
-      orb.style.transform = 'rotate(180deg)';
-      orb.innerHTML = '✖';
-    } else {
-      panel.style.display = 'none';
-      orb.style.transform = 'rotate(0deg)';
-      orb.innerHTML = '🤖';
-    }
-  };
-
-  const profileSelect = panel.querySelector('#widget-profile-select');
-  const profileDetails = panel.querySelector('#widget-profile-details');
-
-  if (profileSelect && profileDetails) {
-    profileSelect.onchange = () => {
-      const selectedId = profileSelect.value;
-      const selectedProfile = profiles.find(p => p.id === selectedId);
-      if (selectedProfile) {
-        profile = selectedProfile;
-        chrome.storage.local.set({ 
-          activeProfileId: selectedId,
-          userProfile: selectedProfile
-        }, () => {
-          profileDetails.innerHTML = `Active: <strong>${selectedProfile.personal?.name || 'Candidate'}</strong> (${selectedProfile.personal?.email || ''})`;
-          sendLog(`Switched active profile to: "${selectedProfile.name}"`, "info");
-        });
-      }
-    };
-  }
-
-  const hideSiteBtn = panel.querySelector('#widget-hide-site-btn');
-  if (hideSiteBtn) {
-    hideSiteBtn.onclick = () => {
-      const hostname = window.location.hostname;
-      chrome.storage.local.get(['blacklistedDomains'], (res) => {
-        const list = res.blacklistedDomains || [];
-        if (!list.includes(hostname)) {
-          list.push(hostname);
-          chrome.storage.local.set({ blacklistedDomains: list }, () => {
-            orb.remove();
-            panel.remove();
-            console.log(`[AI Co-Pilot] Domain ${hostname} added to blacklist.`);
-          });
-        } else {
-          orb.remove();
-          panel.remove();
+      let choiceFilled = 0;
+      choiceCandidates.forEach((c, i) => {
+        const answer = answers[textCandidates.length + i];
+        if (!answer) return;
+        if (c.type === "radio") {
+          const idx = c.optionLabels.indexOf(answer);
+          if (idx !== -1) { c.elements[idx].click(); markFilled(c.elements[idx]); choiceFilled++; }
+        } else if (c.type === "select") {
+          const opt = Array.from(c.element.options).find((o) => o.text.trim() === answer);
+          if (opt) {
+            c.element.value = opt.value;
+            c.element.dispatchEvent(new Event("change", { bubbles: true }));
+            markFilled(c.element);
+            choiceFilled++;
+          }
         }
       });
-    };
+      console.log(`⚡ [Tsenta Engine] AI answered ${answers.filter(Boolean).length}/${allQuestions.length} question(s) (${choiceFilled}/${choiceCandidates.length} multiple-choice applied).`);
+    } catch (err) {
+      console.warn("[Tsenta Engine] AI question-answering failed:", err);
+    } finally {
+      aiAnsweringInProgress = false;
+    }
   }
 
-  const autofillBtn = panel.querySelector('#widget-autofill-btn');
-  const modeSelect = panel.querySelector('#widget-mode-select');
-  const logsContainer = panel.querySelector('#widget-logs');
+  // "Help me write" -- an on-demand, per-field version of fillQuestionsWithAI
+  // above, styled after Edge's own built-in text-field assist popup. That
+  // batched pass answers every open-ended question it finds automatically,
+  // once, with no way to ask for just one field or to re-run it; this is
+  // for the case where the candidate wants AI help with ONE specific
+  // question, on their own terms -- shown as a small chip near whichever
+  // eligible field currently has focus, not something that fires itself.
+  let helpMeWriteChip = null;
+  let helpMeWriteHideTimer = null;
+  let helpMeWriteTargetEl = null;
 
-  autofillBtn.onclick = async () => {
-    autofillBtn.disabled = true;
-    autofillBtn.innerText = '⚡ Processing form...';
-    logsContainer.innerHTML = '';
-    
-    const selectedMode = modeSelect.value;
-    chrome.storage.local.set({ appMode: selectedMode });
+  function isHelpMeWriteEligible(el) {
+    if (!el || !CANDIDATE_PROFILE.apiKey || !CANDIDATE_PROFILE.rawProfile) return false;
+    const isTextField = el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && (el.type === "text" || !el.type));
+    if (!isTextField) return false;
+    if (el.disabled || el.readOnly) return false;
+    if (el.value && el.value.trim()) return false;
+    const label = getQuestionLabel(el);
+    if (label.length < 12) return false;
+    if (isIdentityQuestion(label) || isConsentQuestion(label)) return false;
+    return true;
+  }
+
+  function ensureHelpMeWriteChip() {
+    if (helpMeWriteChip) return helpMeWriteChip;
+    const chip = document.createElement("div");
+    chip.id = "tsenta-help-write-chip";
+    chip.style.cssText = `
+      position: fixed;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      background: #1f1f1f;
+      color: #e5e7eb;
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+      z-index: 2147483647;
+      user-select: none;
+      transition: opacity 0.12s ease;
+    `;
+    chip.innerHTML = `<span style="font-size: 13px;">✨</span><span id="tsenta-help-write-label">Help me write</span>`;
+    document.body.appendChild(chip);
+    // Clicking the chip blurs the target field before the click handler
+    // runs (focusout fires first) -- without suppressing the hide timer
+    // here, the chip would already be gone by the time the click lands.
+    chip.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      clearTimeout(helpMeWriteHideTimer);
+    });
+    chip.addEventListener("click", onHelpMeWriteClick);
+    helpMeWriteChip = chip;
+    return chip;
+  }
+
+  function positionHelpMeWriteChip(el) {
+    const chip = ensureHelpMeWriteChip();
+    const rect = el.getBoundingClientRect();
+    chip.style.left = `${Math.max(8, rect.right - 150)}px`;
+    chip.style.top = `${rect.bottom + 6}px`;
+    chip.style.display = "flex";
+    chip.style.opacity = "1";
+  }
+
+  function hideHelpMeWriteChip() {
+    if (helpMeWriteChip) helpMeWriteChip.style.display = "none";
+  }
+
+  async function onHelpMeWriteClick() {
+    const el = helpMeWriteTargetEl;
+    const chip = helpMeWriteChip;
+    if (!el || !chip) return;
+    const label = getQuestionLabel(el);
+    if (!label) { hideHelpMeWriteChip(); return; }
+
+    const labelSpan = document.getElementById("tsenta-help-write-label");
+    chip.style.cursor = "default";
+    if (labelSpan) labelSpan.textContent = "Thinking...";
 
     try {
-      await performAutofill(profile, apiKey, selectedMode);
-    } catch (e) {
-      logsContainer.innerHTML += `<div style="color:#ef4444;">Error: ${e.message}</div>`;
+      const res = await fetch(`${BACKEND_BASE_URL}/api/solve-questions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Gemini-Key": CANDIDATE_PROFILE.apiKey },
+        body: JSON.stringify({
+          resumeData: CANDIDATE_PROFILE.rawProfile,
+          questions: [label],
+          options: [null],
+        }),
+      });
+      const data = res.ok ? await res.json() : null;
+      const answer = data && data.answers && data.answers[0];
+      if (answer) {
+        setElementValue(el, answer);
+        el.focus();
+      } else if (labelSpan) {
+        labelSpan.textContent = "Couldn't write an answer";
+        setTimeout(hideHelpMeWriteChip, 1800);
+        return;
+      }
+    } catch (err) {
+      console.warn("[Tsenta Engine] Help me write failed:", err);
+      if (labelSpan) labelSpan.textContent = "Something went wrong";
+      setTimeout(hideHelpMeWriteChip, 1800);
+      return;
+    } finally {
+      chip.style.cursor = "pointer";
     }
-    autofillBtn.disabled = false;
-    autofillBtn.innerText = '🚀 Run Auto-Fill Form';
-  };
+    hideHelpMeWriteChip();
+  }
 
-  const voiceBtn = panel.querySelector('#widget-voice-btn');
-  const transBox = panel.querySelector('#widget-transcription-box');
-  let recognition = null;
-  let isListening = false;
+  document.addEventListener("focusin", (e) => {
+    const el = e.target;
+    if (!isHelpMeWriteEligible(el)) return;
+    helpMeWriteTargetEl = el;
+    positionHelpMeWriteChip(el);
+    const labelSpan = document.getElementById("tsenta-help-write-label");
+    if (labelSpan) labelSpan.textContent = "Help me write";
+  });
 
-  voiceBtn.onclick = () => {
-    if (isListening) {
-      isListening = false;
-      voiceBtn.innerText = '🎙 Start Live Interview Assist';
-      voiceBtn.style.background = 'rgba(168, 85, 247, 0.15)';
-      voiceBtn.style.color = '#c084fc';
-      voiceBtn.style.borderColor = 'rgba(168, 85, 247, 0.4)';
-      transBox.style.display = 'none';
-      if (recognition) {
-        try { recognition.stop(); } catch(e) {}
-        recognition = null;
+  document.addEventListener("focusout", (e) => {
+    if (e.target !== helpMeWriteTargetEl) return;
+    // Short grace period: the chip's own mousedown handler cancels this
+    // timer, so a real click on the chip survives the field's focusout;
+    // any other blur (tabbing away, clicking elsewhere on the page) hides
+    // it as normal.
+    helpMeWriteHideTimer = setTimeout(hideHelpMeWriteChip, 150);
+  });
+
+  window.addEventListener("scroll", () => {
+    if (helpMeWriteTargetEl && helpMeWriteChip && helpMeWriteChip.style.display !== "none") {
+      positionHelpMeWriteChip(helpMeWriteTargetEl);
+    }
+  }, true);
+
+  // Dynamic '+' Button Handler for Work Experience & Education History.
+  // scanAndFillAllFields() re-runs every 2s (to catch newly-rendered fields
+  // on dynamic forms), so this must only ever add as many extra entries as
+  // the candidate actually HAS -- otherwise it clicks the same "+" again on
+  // every tick forever, creating unbounded blank entries.
+  //
+  // This counts how many company/school fields are ALREADY on the page and
+  // compares that to the real profile's entry count -- rather than tracking
+  // "have I clicked this button before" on the button element itself (a
+  // prior version of this function did that via a dataset attribute). That
+  // approach breaks on real ATS forms: React-based ones (Greenhouse, Lever,
+  // Workday, etc.) commonly replace the "+" button with a brand-new DOM node
+  // after each click as part of re-rendering the section, which silently
+  // resets any state stored on the old node -- so the click count was
+  // effectively always zero and it kept adding blocks forever. Counting the
+  // page's actual current state instead is correct regardless of whether the
+  // button node survives across renders.
+  function handlePlusButtons() {
+    const expTarget = (CANDIDATE_PROFILE.experience || []).length || 1;
+    const eduTarget = (CANDIDATE_PROFILE.education || []).length || 1;
+    const currentExpBlocks = countFieldsMatching((tk) => tk.includes("company") || tk.includes("employer") || tk.includes("organization"));
+    const currentEduBlocks = countFieldsMatching((tk) => tk.includes("school") || tk.includes("university") || tk.includes("college"));
+
+    let expSatisfied = currentExpBlocks >= expTarget;
+    let eduSatisfied = currentEduBlocks >= eduTarget;
+    if (expSatisfied && eduSatisfied) return;
+
+    const btns = Array.from(document.querySelectorAll('button, a, div[role="button"], span[role="button"]'));
+    for (const b of btns) {
+      if (expSatisfied && eduSatisfied) break;
+      const txt = (b.innerText || b.getAttribute('aria-label') || "").toLowerCase();
+      if (!(txt.includes("add") || txt.includes("+"))) continue;
+
+      if (!expSatisfied && (txt.includes("experience") || txt.includes("work"))) {
+        console.log("⚡ [Tsenta Engine] Clicking '+' experience button (have", currentExpBlocks, "/ need", expTarget, "):", b);
+        try { b.click(); } catch (e) {}
+        expSatisfied = true; // one click per pass; re-count on the next 2s tick once the DOM updates
+      } else if (!eduSatisfied && (txt.includes("education") || txt.includes("school"))) {
+        console.log("⚡ [Tsenta Engine] Clicking '+' education button (have", currentEduBlocks, "/ need", eduTarget, "):", b);
+        try { b.click(); } catch (e) {}
+        eduSatisfied = true;
       }
-      logsContainer.innerHTML += `<div>[Voice Assist] Stopped.</div>`;
-    } else {
-      if (!('webkitSpeechRecognition' in window)) {
-        alert("Speech Recognition not supported in this browser.");
-        return;
+    }
+  }
+
+  // Core Robust Form Scanner & Filler
+  function scanAndFillAllFields() {
+    handlePlusButtons();
+
+    let filledCount = 0;
+    const filledStatus = {
+      name: false,
+      email: false,
+      phone: false,
+      resume: false,
+      coverLetter: false,
+      experience: false,
+      education: false,
+      eeo: false,
+      totalCount: 0
+    };
+
+    // Find all inputs, select dropdowns, textareas across document
+    const elements = Array.from(document.querySelectorAll('input, textarea, select'));
+    filledStatus.totalCount = elements.length;
+
+    // Repeated "Add another experience/education" blocks render their fields
+    // in DOM order: company/school field first, then that same block's
+    // title/dates/degree. Tracking a "current block" index -- advanced each
+    // time a new company/school field is seen -- lets each block bind to its
+    // OWN entry instead of every block repeating experience[0]/education[0].
+    let currentExpIdx = -1;
+    let currentEduIdx = -1;
+
+    elements.forEach(el => {
+      if (el.type === "hidden" || el.type === "submit" || el.type === "button") return;
+
+      const id = (el.id || "").toLowerCase();
+      const name = (el.name || "").toLowerCase();
+      const placeholder = (el.placeholder || "").toLowerCase();
+      const textKey = getFieldTextKey(el);
+      // The field's OWN directly-associated <label> text, trimmed -- used
+      // where an EXACT match is needed (see "Name" below) instead of the
+      // broader textKey substring blob, which would also match inside
+      // "Company Name"/"School Name"/etc. (different, unrelated fields).
+      const directLabelText = (el.labels && el.labels[0] ? el.labels[0].innerText : "").trim().toLowerCase();
+
+      // Honeypot fields: deliberately hidden or visually-hidden inputs some
+      // ATS forms include purely to trap bots (their label -- read by
+      // screen readers/scrapers, never seen by a real applicant -- says as
+      // much: "for robots only, do not enter if you're human"). Confirmed
+      // real on Workday: a field labeled exactly that way got filled with
+      // the candidate's GitHub URL because its wording also happened to
+      // contain "website", which the portfolio/website matcher elsewhere
+      // in this function otherwise treats as a legitimate field. Filling a
+      // honeypot is exactly the tell an anti-bot system is designed to
+      // catch -- a real 'auto'-mode submission with this filled in would
+      // likely get flagged or silently rejected. Skip before any other
+      // classification runs, regardless of what else the label matches.
+      if (/for robots|bots only|leave.{0,10}blank|do not (enter|fill)|don't (enter|fill)/i.test(textKey)) return;
+
+      // First/Last/Full Name, Email, and Phone are all real, short-answer
+      // ATS fields -- never a <textarea> on any real platform seen so far.
+      // Without this guard, a genuinely open-ended <textarea> question whose
+      // wording happens to mention one of these words in passing (confirmed
+      // real: "please provide their full name and relationship to them" on
+      // a relative-at-company question) gets misclassified and steals the
+      // field away from fillQuestionsWithAI() below -- which only answers
+      // fields still empty by the time it runs -- with the candidate's own
+      // name/email/phone instead of a real answer to the actual question.
+      const isTextarea = el.tagName === "TEXTAREA";
+      // First Name
+      if (!isTextarea && (textKey.includes("first name") || textKey.includes("given name") || id.includes("first_name") || name.includes("first_name") || name.includes("fname"))) {
+        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.firstName); filledStatus.name = true; filledCount++; }
       }
-      if (!apiKey) {
-        alert("No Gemini API Key loaded. Solve standard profile details first to sync key.");
-        return;
+      // Last Name
+      else if (!isTextarea && (textKey.includes("last name") || textKey.includes("family name") || id.includes("last_name") || name.includes("last_name") || name.includes("lname"))) {
+        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.lastName); filledStatus.name = true; filledCount++; }
       }
-
-      recognition = new webkitSpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = false;
-      recognition.lang = 'en-US';
-
-      recognition.onstart = () => {
-        isListening = true;
-        voiceBtn.innerText = '🛑 Stop Interview Assist';
-        voiceBtn.style.background = 'rgba(239, 68, 68, 0.15)';
-        voiceBtn.style.color = '#f87171';
-        voiceBtn.style.borderColor = 'rgba(239, 68, 68, 0.4)';
-        transBox.style.display = 'block';
-        transBox.innerText = 'Listening for interview questions...';
-        logsContainer.innerHTML += `<div>[Voice Assist] Listening...</div>`;
-      };
-
-      recognition.onresult = async (event) => {
-        const questionText = event.results[event.results.length - 1][0].transcript.trim();
-        transBox.innerText = `Recruiter: "${questionText}"`;
-        logsContainer.innerHTML += `<div>[Transcribed] "${questionText}"</div>`;
-
-        try {
-          const buddyRes = await fetch('http://127.0.0.1:5005/api/interview-buddy', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Gemini-Key': apiKey
-            },
-            body: JSON.stringify({
-              question: questionText,
-              resumeData: profile
-            })
-          });
-
-          if (buddyRes.ok) {
-            const resJson = await buddyRes.json();
-            const hints = resJson.hints || [];
-            logsContainer.innerHTML += `<div style="color: #a7f3d0; font-weight: bold; margin-top: 4px;">Hints:</div>`;
-            hints.forEach(hint => {
-              logsContainer.innerHTML += `<div style="color: #e2e8f0; padding-left: 6px;">• ${hint}</div>`;
-            });
-            logsContainer.scrollTop = logsContainer.scrollHeight;
-          }
-        } catch (err) {
-          logsContainer.innerHTML += `<div style="color:#ef4444;">Buddy Assist failed: ${err.message}</div>`;
+      // Full Name -- directLabelText === "name" (confirmed real: Ashby just
+      // labels this field "Name", no "full"/"legal" qualifier at all, which
+      // none of the substring checks below ever matched) is an EXACT match
+      // on the field's own direct label, so it's safe from the "Company
+      // Name"/"School Name" collision risk a broader textKey.includes("name")
+      // would have -- those have different exact label text entirely.
+      else if (!isTextarea && el.type !== "email" && (
+        // The field's OWN direct attributes (never shared/polluted by a
+        // sibling field's text) -- trusted unconditionally.
+        id === "name" || name === "name" || placeholder.includes("full name") || directLabelText === "name" ||
+        // The broader textKey blob, which climbs to the nearest ancestor
+        // div and so CAN pick up sibling fields' text when a site doesn't
+        // wrap each field individually -- confirmed real on a live
+        // BreezyHR posting, where the nearest div for ALL THREE of Full
+        // Name/Email/Phone was one shared "Personal Details" section
+        // ("Full Name / Email Address / Phone Number" all concatenated),
+        // so the EMAIL and PHONE inputs' own blobs also contained "full
+        // name" and got claimed by this branch -- entering it (even though
+        // the inner guard below then correctly refused to overwrite them)
+        // meant they never fell through to their own correct Email/Phone
+        // branches either, since only one else-if branch runs per field.
+        // Requiring the blob NOT also look like an email/phone field in
+        // the outer condition (not just the inner guard) is what lets them
+        // actually reach those branches now.
+        ((textKey.includes("full name") || textKey.includes("legal name")) && !textKey.includes("email") && !textKey.includes("phone"))
+      )) {
+        if (!el.value && !textKey.includes("company") && !textKey.includes("first") && !textKey.includes("last") && !textKey.includes("school") && !textKey.includes("university")) {
+          setElementValue(el, CANDIDATE_PROFILE.fullName);
+          filledStatus.name = true;
+          filledCount++;
         }
-      };
+      }
+      // Email
+      else if (!isTextarea && (
+        // Own attributes, trusted unconditionally -- see the Full Name
+        // branch's comment above for why that distinction matters.
+        el.type === "email" || id.includes("email") || name.includes("email") ||
+        (textKey.includes("email") && !textKey.includes("phone"))
+      )) {
+        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.email); filledStatus.email = true; filledCount++; }
+      }
+      // Phone
+      else if (!isTextarea && (
+        el.type === "tel" || id.includes("phone") || name.includes("phone") ||
+        ((textKey.includes("phone") || textKey.includes("telephone")) && !textKey.includes("email"))
+      )) {
+        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.phone); filledStatus.phone = true; filledCount++; }
+      }
+      // ATS account password -- el.type === "password" is the reliable
+      // signal (works regardless of label wording, e.g. UltiPro/UKG's
+      // login-gate page before the real application form). Excludes
+      // "portfolio" so a password-protected-portfolio field (real, seen on
+      // Ashby) doesn't get the candidate's ATS account password stuffed
+      // into it -- we have no data for that separate credential, so it's
+      // correctly left unfilled rather than filled wrong. Naturally also
+      // fills "confirm password" fields the same way, since those are
+      // password-type inputs too.
+      else if ((el.type === "password" || textKey.includes("password")) && !textKey.includes("portfolio")) {
+        if (!el.value && CANDIDATE_PROFILE.atsAccountPassword) {
+          setElementValue(el, CANDIDATE_PROFILE.atsAccountPassword);
+          filledCount++;
+        }
+      }
+      // ATS account username -- same login/account-creation pages as the
+      // password field above, but some (e.g. the real UltiPro/UKG page this
+      // was built from) ask for a username distinct from email. Checked
+      // after Email above, so a combined "Username or email" field already
+      // matched there and gets the email instead, a reasonable default.
+      else if (textKey.includes("username") || textKey.includes("user name")) {
+        if (!el.value && CANDIDATE_PROFILE.username) {
+          setElementValue(el, CANDIDATE_PROFILE.username);
+          filledCount++;
+        }
+      }
+      // LinkedIn
+      else if (textKey.includes("linkedin")) {
+        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.linkedin); filledCount++; }
+      }
+      // GitHub
+      else if (textKey.includes("github")) {
+        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.github); filledCount++; }
+      }
+      // Portfolio / personal website -- kept separate from GitHub (see the
+      // applyRealProfile comment above); falls back to GitHub only if no
+      // distinct website was ever provided, rather than always duplicating it.
+      // Excludes "password" (confirmed real: Ashby's "Portfolio Password"
+      // field -- for password-protected portfolios -- was getting the
+      // website URL stuffed into it, not a password).
+      else if ((textKey.includes("portfolio") || textKey.includes("website")) && !textKey.includes("password")) {
+        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.website || CANDIDATE_PROFILE.github); filledCount++; }
+      }
+      // Current location / city -- excludes radio/checkbox/select rather
+      // than "contains a ?", which used to also exclude a real, genuine
+      // open-ended text question ("Where are you located?", confirmed on a
+      // real Ashby posting) just for ending in a question mark. The actual
+      // risk this was guarding against is a relocate-style Yes/No radio or
+      // dropdown mentioning "location" in its surrounding text -- those are
+      // covered by their element type here instead, which doesn't also
+      // block a real free-text question phrased as a question.
+      else if ((textKey.includes("location") || textKey.includes("located") || textKey.includes("current city") || textKey.includes("city, state")) && el.tagName !== "SELECT" && el.type !== "radio" && el.type !== "checkbox") {
+        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.location, { skipBlur: true }); filledCount++; }
+      }
+      // Cover Letter
+      else if (textKey.includes("cover letter") || textKey.includes("coverletter") || textKey.includes("letter to manager")) {
+        if (!el.value) { setElementValue(el, getTailoredCoverLetter()); filledStatus.coverLetter = true; filledCount++; }
+      }
+      // Professional Summary. Deliberately narrow: a generic catch-all like
+      // "tell us about..." matches many unrelated open-ended questions
+      // (e.g. "tell us about a challenge you faced"), which previously all
+      // received the identical canned summary text. Only match phrasings
+      // that are actually asking for a professional summary/bio.
+      else if (textKey.includes("professional summary") || textKey.includes("career summary") || textKey.includes("summary of qualifications") || textKey.includes("about yourself") || (textKey.includes("summary") && !textKey.includes("experience") && !textKey.includes("education") && !textKey.includes("compensation"))) {
+        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.summary); filledStatus.coverLetter = true; filledCount++; }
+      }
+      // School / University -- start of a new education block. Same
+      // question-shaped-text guard as Company/Employer below: a real field
+      // label is a short noun phrase, not a sentence ending in "?".
+      else if ((textKey.includes("school") || textKey.includes("university") || textKey.includes("college")) && !textKey.includes("?")) {
+        if (!el.value) {
+          currentEduIdx = Math.min(currentEduIdx + 1, CANDIDATE_PROFILE.education.length - 1);
+          const edu = CANDIDATE_PROFILE.education[Math.max(currentEduIdx, 0)];
+          if (edu) {
+            setElementValue(el, edu.school);
+            filledStatus.education = true;
+            filledCount++;
+          }
+        }
+      }
+      // Degree -- belongs to whichever education block we most recently entered
+      else if (textKey.includes("degree") && !textKey.includes("?")) {
+        const edu = CANDIDATE_PROFILE.education[Math.max(currentEduIdx, 0)];
+        if (!el.value && edu) {
+          setElementValue(el, edu.degree);
+          filledStatus.education = true;
+          filledCount++;
+        }
+      }
+      // Company / Employer -- start of a new experience block. Deliberately
+      // excludes question-shaped text: a real "Company" field label is a
+      // short noun phrase, never a sentence ending in "?" -- but plenty of
+      // legal/screening questions ("Are you subject to any employment
+      // agreements... with your current employer or a past employer?")
+      // contain "employer"/"employment" as a substring while asking something
+      // completely different. Without this guard, that question was getting
+      // filled with the candidate's company name instead of left for a real
+      // yes/no answer.
+      else if (
+        (textKey.includes("company") || textKey.includes("employer") || textKey.includes("organization")) &&
+        !textKey.includes("?") &&
+        !textKey.includes("agreement") &&
+        !textKey.includes("restrict")
+      ) {
+        if (!el.value) {
+          currentExpIdx = Math.min(currentExpIdx + 1, CANDIDATE_PROFILE.experience.length - 1);
+          const exp = CANDIDATE_PROFILE.experience[Math.max(currentExpIdx, 0)];
+          if (exp) {
+            setElementValue(el, exp.company);
+            filledStatus.experience = true;
+            filledCount++;
+          }
+        }
+      }
+      // Job Title -- belongs to whichever experience block we most recently
+      // entered. `role` and bare `title` are dangerously common substrings
+      // in unrelated screening questions (confirmed on a real GitLab posting:
+      // "...experience in a sales development... or outbound sales role
+      // within the technology industry?" was getting filled with the
+      // candidate's job title). Same question-shaped-text guard as the
+      // Company/School/Degree matchers above.
+      else if ((textKey.includes("job title") || textKey.includes("role") || (textKey.includes("title") && !textKey.includes("prefix"))) && !textKey.includes("?")) {
+        const exp = CANDIDATE_PROFILE.experience[Math.max(currentExpIdx, 0)];
+        if (!el.value && exp) {
+          setElementValue(el, exp.title);
+          filledStatus.experience = true;
+          filledCount++;
+        }
+      }
+      // Start Date (MM/YYYY) of a work-history entry -- NOT the same thing
+      // as "Available to Start"/"Date available to start work", a distinct,
+      // common real-world question asking when the CANDIDATE could start
+      // THIS job, not when a PAST job began. Confirmed real on a live
+      // Paylocity posting: that field's own id/name attribute literally
+      // contained "startdate" (a common internal ATS field-naming
+      // convention for any start-date-shaped input, reused across both
+      // meanings), which the keyword match below can't otherwise tell
+      // apart from a genuine work-history start-date field -- it was
+      // getting filled with the candidate's most recent past job's start
+      // year, which is simply wrong. There's no real "available to start"
+      // date in the profile schema (only a Yes/No startImmediately flag,
+      // handled separately via APPLICATION_DEFAULT_RULES for radio/select
+      // questions), so leaving this phrasing blank is more honest than a
+      // fabricated wrong date.
+      else if ((textKey.includes("start date") || id.includes("start_date") || name.includes("start_date") || (textKey.includes("start") && textKey.includes("date"))) && !textKey.includes("?") && !textKey.includes("available")) {
+        const exp = CANDIDATE_PROFILE.experience[Math.max(currentExpIdx, 0)];
+        if (!el.value && exp) {
+          const startDateVal = exp.startDate || "01/2024";
+          setElementValue(el, startDateVal.includes("-") ? startDateVal.replace("-", "/") : startDateVal);
+          filledCount++;
+        }
+      }
+      // End Date (MM/YYYY)
+      else if ((textKey.includes("end date") || id.includes("end_date") || name.includes("end_date") || (textKey.includes("end") && textKey.includes("date"))) && !textKey.includes("?")) {
+        const exp = CANDIDATE_PROFILE.experience[Math.max(currentExpIdx, 0)];
+        if (!el.value && exp) {
+          const endDateVal = exp.endDate || "Present";
+          if (endDateVal !== "Present") setElementValue(el, endDateVal.includes("-") ? endDateVal.replace("-", "/") : endDateVal);
+          filledCount++;
+        }
+      }
+      // Currently Work Here Checkbox
+      else if (el.type === "checkbox" && (textKey.includes("currently work") || textKey.includes("current job") || textKey.includes("presently"))) {
+        if (!el.checked) {
+          el.click();
+          el.checked = true;
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          markFilled(el);
+          filledCount++;
+        }
+      }
+      // Dropdowns (gender/race/veteran/disability/sponsorship, etc.) used to
+      // be auto-guessed right here -- unconditionally defaulting gender to
+      // "Male" and veteran/disability/sponsorship to "No" for every
+      // candidate, with no way to know if that was ever correct. Removed:
+      // these are now handled (or, for identity questions, deliberately
+      // left alone) by fillQuestionsWithAI() below, which reasons from the
+      // real resume via Gemini instead of a blind hardcoded default, and
+      // categorically refuses to guess on identity questions at all rather
+      // than picking a "safe-sounding" default that's still just a guess.
+    });
 
-      recognition.onerror = (e) => {
-        logsContainer.innerHTML += `<div style="color:#ef4444;">Speech Error: ${e.error}</div>`;
-      };
-
-      recognition.onend = () => {
-        if (isListening) recognition.start();
-      };
-
-      recognition.start();
+    // Check for File Uploads
+    if (document.querySelectorAll('input[type="file"]').length > 0) {
+      filledStatus.resume = true;
     }
-  };
 
-  const logsObserver = setInterval(() => {
-    if (!document.body.contains(orb)) {
-      clearInterval(logsObserver);
+    // Cumulative (not pass-relative) status for the widget's category
+    // badges -- filledStatus.name/email/phone/coverLetter/experience/
+    // education above only reflect fields filled THIS pass (the `if
+    // (!el.value)` guards above correctly skip re-filling already-filled
+    // fields, but that also means those flags silently go back to false on
+    // every scan after the first one that actually wrote something). This
+    // read-only pass checks current DOM state directly instead, so the
+    // widget stays accurate across every repeat scan (it re-runs every
+    // 2s), not just the first.
+    const hasValue = (el) => (el.value || "").toString().trim().length > 0;
+    if (elements.some((el) => { const k = getFieldTextKey(el); return (k.includes("first name") || k.includes("last name") || k.includes("full name") || k.includes("legal name")) && hasValue(el); })) filledStatus.name = true;
+    if (elements.some((el) => getFieldTextKey(el).includes("email") && hasValue(el))) filledStatus.email = true;
+    if (elements.some((el) => getFieldTextKey(el).includes("phone") && hasValue(el))) filledStatus.phone = true;
+    if (elements.some((el) => { const k = getFieldTextKey(el); return (k.includes("cover letter") || k.includes("professional summary") || k.includes("career summary")) && hasValue(el); })) filledStatus.coverLetter = true;
+    if (elements.some((el) => { const k = getFieldTextKey(el); return (k.includes("school") || k.includes("university") || k.includes("college")) && hasValue(el); })) filledStatus.education = true;
+    if (elements.some((el) => { const k = getFieldTextKey(el); return (k.includes("company") || k.includes("employer")) && hasValue(el); })) filledStatus.experience = true;
+
+    filledStatus.filledCount = filledCount;
+    // A true snapshot of how many fields currently hold a value (ours or
+    // the candidate's own manual edits), not just this pass's incremental
+    // fill count -- filledCount alone drops to ~0 on repeat scans once
+    // everything's already filled (the !el.value guards correctly skip
+    // re-filling), which would make the widget's summary look like nothing
+    // had been filled at all by the second 2s re-scan.
+    filledStatus.currentlyFilledCount = elements.filter((el) => {
+      if (el.type === "checkbox" || el.type === "radio") return el.checked;
+      return (el.value || "").toString().trim().length > 0;
+    }).length;
+
+    console.log(`⚡ [Tsenta Engine] Scan complete. Filled ${filledCount} elements.`);
+
+    // Report back to parent workspace iframe
+    try {
+      window.parent.postMessage({
+        type: "TSENTA_SCAN_RESULTS",
+        data: filledStatus
+      }, "*");
+    } catch(e){}
+
+    // Retried on every scan (idempotent -- no-ops if already created or if
+    // there's still nothing to fill), not just once at page load: a
+    // dynamic React/Vue ATS form can still be empty at the very first
+    // 500ms check and only render its real fields a second or two later.
+    createTsentaFloatingWidget();
+    updateInjectedWidgetUI(filledStatus);
+    return filledStatus;
+  }
+
+  let widgetDismissedForThisPage = false;
+
+  // Finds the real submit/apply button on the page for the widget's Submit
+  // button -- document.querySelector has no text-matching pseudo-class (the
+  // :has-text() used elsewhere in this file is a Playwright-only extension,
+  // not real CSS), so this walks visible buttons/links and matches on their
+  // actual text instead.
+  function findRealSubmitButton() {
+    const explicit = document.querySelector("button[data-ui='apply-button']");
+    if (explicit) return explicit;
+    const textMatch = /^submit(\s+application)?$|^apply(\s+now)?$|^send application$/i;
+    const candidates = Array.from(document.querySelectorAll("button, input[type='submit'], a[role='button']"));
+    return candidates.find((el) => {
+      if (!(el.offsetParent !== null || el.getClientRects().length > 0)) return false;
+      const text = (el.innerText || el.value || "").trim();
+      return text && textMatch.test(text);
+    }) || null;
+  }
+
+  // Manual, user-initiated submit (the widget's button, not the automated
+  // backend flow) -- finds the real submit button and actually clicks it,
+  // after an explicit confirm since this is a real, consequential action on
+  // whatever real site the extension is running on. Replaces the previous
+  // version of this button, which only showed a fake "submitted!" alert and
+  // never touched the real page at all.
+  function attemptRealSubmit() {
+    const btn = findRealSubmitButton();
+    if (!btn) {
+      alert("Couldn't find a Submit button on this page -- you may need to submit it manually.");
       return;
     }
-  }, 2000);
-}
+    const label = (btn.innerText || btn.value || "Submit").trim();
+    if (!confirm(`This will click "${label}" and submit the real application on this page. Continue?`)) return;
+    btn.click();
+  }
 
-function initWidget() {
-  try {
-    const hostname = window.location.hostname;
-    chrome.storage.local.get(['userProfile', 'apiKey', 'appMode', 'profiles', 'activeProfileId', 'blacklistedDomains'], (result) => {
-      if (chrome.runtime.lastError) return;
+  function refreshWidgetHeader() {
+    const avatar = document.getElementById("tsenta-avatar");
+    if (!avatar) return;
+    const name = (CANDIDATE_PROFILE.fullName || "").trim();
+    avatar.textContent = name ? name.charAt(0).toUpperCase() : "?";
+    const nameEl = document.getElementById("tsenta-name");
+    const emailEl = document.getElementById("tsenta-email");
+    if (nameEl) nameEl.textContent = name || "No profile loaded yet";
+    if (emailEl) emailEl.textContent = CANDIDATE_PROFILE.email || "Open the extension popup to load your profile";
+  }
 
-      const blacklist = result.blacklistedDomains || [];
-      if (blacklist.includes(hostname)) {
-        console.log(`[AI Co-Pilot] Widget is disabled on ${hostname} (blacklisted)`);
-        return;
+  const WIDGET_BADGE_STYLES = {
+    pending: { color: "#94a3b8", icon: "○" },
+    done: { color: "#059669", icon: "✓" },
+    warn: { color: "#d97706", icon: "⚠" },
+    none: { color: "#94a3b8", icon: "—" },
+  };
+
+  function setWidgetBadge(id, state, label) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const s = WIDGET_BADGE_STYLES[state] || WIDGET_BADGE_STYLES.pending;
+    el.textContent = `${s.icon} ${label}`;
+    el.style.color = s.color;
+  }
+
+  // Create Tsenta Injected Floating Widget DOM. Only appears on pages that
+  // actually have form fields -- previously showed on every page the
+  // extension was active on, including ones with nothing to fill.
+  function createTsentaFloatingWidget() {
+    if (widgetDismissedForThisPage) return;
+    if (document.getElementById("tsenta-floating-widget")) return;
+    if (document.querySelectorAll("input, textarea, select").length === 0) return;
+
+    const container = document.createElement("div");
+    container.id = "tsenta-floating-widget";
+    container.style.cssText = `
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      width: 300px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.22), 0 4px 10px -4px rgba(15, 23, 42, 0.1);
+      z-index: 2147483647;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: #0f172a;
+      overflow: hidden;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    `;
+
+    container.innerHTML = `
+      <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="background: #10b981; color: #ffffff; border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 900;">⚡</span>
+          <span style="font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: #f8fafc;">TSENTA AUTO-APPLY</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="background: rgba(16,185,129,0.18); color: #6ee7b7; border: 1px solid rgba(110,231,183,0.3); font-size: 9.5px; padding: 2px 7px; border-radius: 10px; font-weight: 700;">ACTIVE</span>
+          <button id="tsenta-close-btn" title="Dismiss" style="background: none; border: none; color: #94a3b8; font-size: 15px; line-height: 1; cursor: pointer; padding: 0 2px;">×</button>
+        </div>
+      </div>
+
+      <div style="padding: 12px 14px; background: #ffffff; border-bottom: 1px solid #f1f5f9; display: flex; align-items: center; gap: 10px;">
+        <div id="tsenta-avatar" style="flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff;"></div>
+        <div style="min-width: 0;">
+          <div id="tsenta-name" style="font-size: 12.5px; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></div>
+          <div id="tsenta-email" style="font-size: 10.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></div>
+        </div>
+      </div>
+
+      <div style="padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; background: #ffffff;">
+        <div style="font-size: 10.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 2px;">
+          Auto-Fill Status
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #334155;">
+          <span>Contact info</span>
+          <span id="tsenta-badge-contact" style="font-weight: 700;">○ Not yet</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #334155;">
+          <span>Resume upload</span>
+          <span id="tsenta-badge-resume" style="font-weight: 700;">○ Checking...</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #334155;">
+          <span>Cover letter / summary</span>
+          <span id="tsenta-badge-cover" style="font-weight: 700;">○ Not yet</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #334155;">
+          <span>Work &amp; education</span>
+          <span id="tsenta-badge-exp" style="font-weight: 700;">○ Not yet</span>
+        </div>
+        <div id="tsenta-summary-count" style="font-size: 10.5px; color: #94a3b8; margin-top: 2px;"></div>
+      </div>
+
+      <div style="padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: #f8fafc; border-top: 1px solid #e2e8f0;">
+        <button id="tsenta-autofill-btn" style="width: 100%; padding: 10px; font-size: 12px; font-weight: 700; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff; border: none; border-radius: 7px; cursor: pointer; box-shadow: 0 2px 4px rgba(16, 185, 129, 0.25);">
+          ⚡ Auto-Fill This Page Now
+        </button>
+        <button id="tsenta-submit-btn" style="width: 100%; padding: 10px; font-size: 12px; font-weight: 700; background: #ffffff; color: #334155; border: 1px solid #cbd5e1; border-radius: 7px; cursor: pointer;">
+          🚀 Submit Application
+        </button>
+      </div>
+    `;
+
+    document.body.appendChild(container);
+
+    document.getElementById("tsenta-autofill-btn").onclick = function() {
+      scanAndFillAllFields();
+    };
+    document.getElementById("tsenta-submit-btn").onclick = function() {
+      attemptRealSubmit();
+    };
+    document.getElementById("tsenta-close-btn").onclick = function() {
+      widgetDismissedForThisPage = true;
+      container.remove();
+    };
+
+    refreshWidgetHeader();
+    setWidgetBadge("tsenta-badge-resume", document.querySelectorAll('input[type="file"]').length > 0 ? "warn" : "none",
+      document.querySelectorAll('input[type="file"]').length > 0 ? "Upload manually" : "No resume field");
+  }
+
+  // Every badge here reflects the most recent real scan result -- nothing
+  // is shown as done until it actually is. Resume is deliberately never
+  // shown as "Attached": browsers block scripts (extension or page-
+  // injected) from setting an <input type="file">'s files, so this content
+  // script genuinely cannot attach a resume itself -- only Playwright's
+  // CDP-backed automation (automation_engine.py) can. Claiming otherwise
+  // here would be a real, misleading status for anyone using the extension
+  // standalone, without that backend.
+  function updateInjectedWidgetUI(st) {
+    if (!document.getElementById("tsenta-floating-widget")) return;
+
+    // setElementValue() (used throughout the scan below) returns false for
+    // an empty/falsy value without touching the DOM, but several call sites
+    // set their filledStatus.X = true flag unconditionally regardless of
+    // that return value -- true even on a no-op fill attempt. That's only
+    // ever visible while CANDIDATE_PROFILE itself is still empty (the
+    // ~500ms window between page load and real profile data arriving), but
+    // during that window it would show every badge as done. Gating on
+    // "is there a real profile loaded at all" avoids trusting those flags
+    // for that narrow no-profile-yet case without needing to touch every
+    // one of the ~30 individual fill branches to fix the flag itself.
+    const hasRealProfile = Boolean(CANDIDATE_PROFILE.fullName || CANDIDATE_PROFILE.email);
+
+    const contactFilled = hasRealProfile && (st.name || st.email || st.phone);
+    setWidgetBadge("tsenta-badge-contact", contactFilled ? "done" : "pending", contactFilled ? "Filled" : "Not yet");
+
+    const hasFileInput = document.querySelectorAll('input[type="file"]').length > 0;
+    setWidgetBadge("tsenta-badge-resume", hasFileInput ? "warn" : "none", hasFileInput ? "Upload manually" : "No resume field");
+
+    const coverFilled = hasRealProfile && st.coverLetter;
+    setWidgetBadge("tsenta-badge-cover", coverFilled ? "done" : "pending", coverFilled ? "Written" : "Not yet");
+
+    const workEduFilled = hasRealProfile && (st.experience || st.education);
+    setWidgetBadge("tsenta-badge-exp", workEduFilled ? "done" : "pending", workEduFilled ? "Filled" : "Not yet");
+
+    const countEl = document.getElementById("tsenta-summary-count");
+    if (countEl) countEl.textContent = `${st.currentlyFilledCount || 0} of ${st.totalCount || 0} field${st.totalCount === 1 ? "" : "s"} filled`;
+  }
+
+  // Origins allowed to drive this content script via window.postMessage --
+  // i.e. the live-workspace parent window (Workspace.jsx), never "*". Without
+  // this, any origin that ends up able to reach this frame could post a
+  // SET_CANDIDATE_PROFILE/TRIGGER_AUTO_FILL message and this script would
+  // have acted on it unquestioningly.
+  const TRUSTED_WORKSPACE_ORIGINS = [
+    "https://ai-apply-pro.web.app",
+    "https://ai-apply-pro.firebaseapp.com",
+    "https://ai-apply-dashboard.web.app",
+    "https://recruit-edge-e0d1b.web.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5005",
+    "http://127.0.0.1:5005",
+  ];
+
+  // Listen for message commands from the live-workspace parent window.
+  window.addEventListener("message", function(event) {
+    if (!TRUSTED_WORKSPACE_ORIGINS.includes(event.origin)) return;
+    if (event.data && event.data.type === "SET_CANDIDATE_PROFILE") {
+      if (event.data.apiKey) CANDIDATE_PROFILE.apiKey = event.data.apiKey;
+      applyRealProfile(event.data.profile);
+      fillFromApplicationDefaults();
+      scanAndFillAllFields();
+      fillQuestionsWithAI();
+    } else if (event.data && event.data.type === "TRIGGER_AUTO_FILL") {
+      fillFromApplicationDefaults();
+      scanAndFillAllFields();
+      fillQuestionsWithAI();
+    }
+  });
+
+  // Listen for the real extension popup's "Autofill" action. This was
+  // previously never wired up at all -- popup.js has always sent the actual
+  // saved profile via chrome.tabs.sendMessage({action: 'autofill', profile}),
+  // but nothing in this file listened for chrome.runtime messages, so real
+  // usage through the extension silently fell back to this file's hardcoded
+  // placeholder CANDIDATE_PROFILE (wrong name, wrong school, wrong everything)
+  // no matter what was in the user's actual profile.
+  if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener(function(message, sender, sendResponse) {
+      if (message && message.action === "autofill") {
+        if (message.apiKey) CANDIDATE_PROFILE.apiKey = message.apiKey;
+        applyRealProfile(message.profile);
+        fillFromApplicationDefaults();
+        scanAndFillAllFields();
+        fillQuestionsWithAI();
+        sendResponse && sendResponse({ success: true });
       }
-
-      if (result.userProfile) {
-        injectFloatingCoPilot(
-          result.userProfile, 
-          result.apiKey, 
-          result.appMode || 'hybrid', 
-          result.profiles || [], 
-          result.activeProfileId || 'default'
-        );
-      }
+      return true;
     });
-  } catch(e) {}
-}
+  }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initWidget);
-} else {
-  initWidget();
-}
+  // Every required field still empty after a fill pass. This DOES include
+  // required identity/consent questions -- those are supposed to stay blank
+  // (this file will never guess at them), but a required field we refuse
+  // to guess on is exactly the case that should force human review before
+  // submission, not be silently skipped: submitting with it blank could
+  // fail the ATS's own validation, or (worse) submit with an unintended
+  // default. Used by the native automation engine as a pre-submit safety
+  // gate: it should never auto-click Submit while ANY required field --
+  // answerable or not -- is still empty.
+  // Returns { label, type: "text"|"radio"|"select", options: string[]|null }
+  // per unfilled field rather than a bare label string -- the richer shape
+  // is what lets the "Complete Your Profile" modal render the right input
+  // (a toggle for a real 2-3 option radio, free text for a huge autocomplete
+  // select where dumping thousands of options into the dashboard makes no
+  // sense -- matching how Tsenta's own UI handles this exact University
+  // field with a plain text box, not a giant dropdown).
+  function getUnfilledRequiredFields() {
+    const unresolved = [];
+    const seenRadioGroups = new Set();
+    document.querySelectorAll("input, textarea, select").forEach((el) => {
+      // Checkboxes are excluded entirely, not just when unchecked: a
+      // "required" checkbox almost always means one of a genuine multi-select
+      // group (confirmed real: a 44-option "which languages do you speak"
+      // field on Lever where EVERY checkbox independently carries
+      // `required`) which this file already deliberately never fills in
+      // (see collectChoiceGroupCandidates's comment on why checkboxes are
+      // out of scope). Treating each one as its own blocking field would
+      // mean 'auto' mode could never submit a form that has one at all.
+      if (el.disabled || ["hidden", "submit", "button", "file", "checkbox"].includes(el.type)) return;
+      const isRequired = el.required || el.getAttribute("aria-required") === "true";
+      if (!isRequired) return;
+
+      let label, type = "text", options = null;
+      if (el.type === "radio") {
+        if (!el.name || seenRadioGroups.has(el.name)) return;
+        seenRadioGroups.add(el.name);
+        const group = [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
+        if (group.some((r) => r.checked)) return;
+        // getQuestionLabel(el) would return THIS radio's own option label
+        // ("Yes") rather than the group's actual question -- confirmed real,
+        // this returned a bare "Yes" for every Lever Yes/No question before
+        // this fix. Need the same ancestor-climbing group-question extractor
+        // collectChoiceGroupCandidates already uses.
+        const optionLabels = group.map((r) => (r.labels && r.labels[0] ? r.labels[0].innerText : r.value || "").trim()).filter(Boolean);
+        const container = el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset') || el.closest("div");
+        label = getGroupQuestionText(container, optionLabels) || getFieldTextKey(el).slice(0, 60);
+        type = "radio";
+        options = optionLabels;
+      } else if (el.tagName === "SELECT") {
+        if (el.value && el.value.trim()) return;
+        // Same reason as collectChoiceGroupCandidates's select branch: a
+        // <select>'s own innerText includes every <option> (confirmed real,
+        // this returned "Click Here...Aalborg University...Aalto
+        // University..." for a university-search field before this fix), so
+        // getQuestionLabel's container fallback almost always "succeeds"
+        // with the option-list text itself instead of the real question.
+        const allOptionTexts = Array.from(el.options).map((o) => o.text.trim()).filter(Boolean);
+        if (allOptionTexts.length > 20) {
+          // Stripping 300+ option strings out of the container's innerText
+          // to isolate the question is exactly the >20-option autocomplete
+          // case collectChoiceGroupCandidates already excludes from fill
+          // candidates -- and at this scale the stripping itself is
+          // unreliable (confirmed real: a university-search select produced
+          // a multi-thousand-character garbled leftover-fragment label
+          // instead of failing cleanly, likely from innerText/option.text
+          // mismatches on accented names). It should still block auto-submit
+          // if required and empty, with an honest short label -- and, since
+          // there's no sane way to present 3000+ options in a dashboard
+          // modal, treated as free text (the saved answer still gets
+          // matched back against the real option list at fill time, when
+          // the full list is available again).
+          label = `Large selection field (${allOptionTexts.length} options)${el.name ? " - " + el.name : ""}`;
+          type = "text";
+        } else {
+          label = (el.labels && el.labels[0] && el.labels[0].innerText.trim()) || getGroupQuestionText(el, allOptionTexts) || getFieldTextKey(el).slice(0, 60);
+          type = "select";
+          options = allOptionTexts.filter((t) => !/^$|select|choose|please|--/i.test(t));
+        }
+      } else if (el.getAttribute("aria-autocomplete") === "list" && el.getAttribute("aria-haspopup") === "true") {
+        // ARIA-combobox widgets (react-select etc) never reflect a chosen
+        // option in the input's own .value -- see the matching comment in
+        // getAllFormFieldsSnapshot. Without this, a genuinely-answered
+        // question here would still count as unfilled and could wrongly
+        // block auto-submit forever.
+        const container = el.closest('[class*="value-container"]');
+        const hasValue = container && container.querySelector('[class*="single-value"]');
+        if (hasValue) return;
+        label = getQuestionLabel(el) || getFieldTextKey(el).slice(0, 60);
+        type = "text";
+      } else {
+        if (el.value && el.value.trim()) return;
+        label = getQuestionLabel(el) || getFieldTextKey(el).slice(0, 60);
+        type = "text";
+      }
+
+      unresolved.push({ label: label || "(unlabeled required field)", type, options });
+    });
+    return unresolved;
+  }
+
+  // Full form snapshot for the post-submit Application Review page: unlike
+  // getUnfilledRequiredFields() above, this captures EVERY field regardless
+  // of fill state (blanks are reported as null, not omitted -- the review
+  // page renders them as "--") and does NOT exclude checkboxes, since a
+  // genuine review of what was submitted needs to show checkbox/multi-select
+  // answers too. Only markFilled()-marked elements/groups get to report a
+  // non-null value here -- a value present on the page that WE never set
+  // (a site's own geo-detected filter default, a pre-checked box, etc.)
+  // is reported as unfilled rather than credited to this product. See the
+  // markFilled() comment above for why this distinction matters.
+  function getAllFormFieldsSnapshot() {
+    const snapshot = [];
+    const seenGroupNames = new Set();
+    document.querySelectorAll("input, textarea, select").forEach((el) => {
+      if (el.disabled || ["hidden", "submit", "button", "file"].includes(el.type)) return;
+
+      let label, type, value, options = null;
+      if (el.type === "radio") {
+        if (!el.name || seenGroupNames.has("radio:" + el.name)) return;
+        seenGroupNames.add("radio:" + el.name);
+        const group = [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
+        const optionLabels = group.map((r) => (r.labels && r.labels[0] ? r.labels[0].innerText : r.value || "").trim()).filter(Boolean);
+        const container = el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset') || el.closest("div");
+        label = getGroupQuestionText(container, optionLabels) || getFieldTextKey(el).slice(0, 60);
+        type = "radio";
+        options = optionLabels;
+        const weFilledThis = TSENTA_FILLED_GROUP_NAMES.has("radio:" + el.name);
+        const checked = weFilledThis ? group.find((r) => r.checked) : null;
+        value = checked ? (checked.labels && checked.labels[0] ? checked.labels[0].innerText.trim() : checked.value) : null;
+      } else if (el.type === "checkbox") {
+        // Unnamed checkboxes can't be grouped/deduped, so each is treated
+        // as its own standalone field; named ones dedupe by name so a
+        // multi-select group is reported once, not once per option.
+        if (el.name && seenGroupNames.has("checkbox:" + el.name)) return;
+        const group = el.name ? [...document.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(el.name)}"]`)] : [el];
+        if (el.name) seenGroupNames.add("checkbox:" + el.name);
+        if (group.length > 1) {
+          const optionLabels = group.map((c) => (c.labels && c.labels[0] ? c.labels[0].innerText : c.value || "").trim()).filter(Boolean);
+          const container = el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset') || el.closest("div");
+          label = getGroupQuestionText(container, optionLabels) || getFieldTextKey(el).slice(0, 60);
+          type = "checkboxGroup";
+          options = optionLabels;
+          const weFilledThis = el.name && TSENTA_FILLED_GROUP_NAMES.has("checkbox:" + el.name);
+          value = weFilledThis ? group.filter((c) => c.checked).map((c) => (c.labels && c.labels[0] ? c.labels[0].innerText.trim() : c.value)) : [];
+        } else {
+          label = getQuestionLabel(el) || getFieldTextKey(el).slice(0, 60);
+          type = "checkbox";
+          // Unlike the other branches, a standalone checkbox's "off" state is
+          // indistinguishable from "untouched" by looking at .checked alone
+          // (both are false) -- so an untouched box must report null (honest
+          // "unanswered"), not "No" (which would claim we affirmatively
+          // determined and set that answer). Confirmed real: Ashby's Yes/No
+          // button-toggle widgets (see fillFromApplicationDefaults above)
+          // bind to a hidden checkbox that's correctly left unchecked AND
+          // unmarked when no Application Default matches the question --
+          // without this distinction that showed as a fabricated "No".
+          value = TSENTA_FILLED_ELEMENTS.has(el) ? (el.checked ? "Yes" : "No") : null;
+        }
+      } else if (el.tagName === "SELECT") {
+        const allOptionTexts = Array.from(el.options).map((o) => o.text.trim()).filter(Boolean);
+        const weFilledThis = TSENTA_FILLED_ELEMENTS.has(el);
+        if (allOptionTexts.length > 20) {
+          label = `Large selection field (${allOptionTexts.length} options)${el.name ? " - " + el.name : ""}`;
+          type = "text";
+          value = (weFilledThis && el.value && el.value.trim()) ? (el.options[el.selectedIndex] || {}).text || el.value : null;
+        } else {
+          label = (el.labels && el.labels[0] && el.labels[0].innerText.trim()) || getGroupQuestionText(el, allOptionTexts) || getFieldTextKey(el).slice(0, 60);
+          type = "select";
+          options = allOptionTexts.filter((t) => !/^$|select|choose|please|--/i.test(t));
+          const selectedText = (weFilledThis && el.selectedIndex >= 0) ? el.options[el.selectedIndex].text.trim() : "";
+          value = (selectedText && !/^$|select|choose|please|--/i.test(selectedText)) ? selectedText : null;
+        }
+      } else if (el.getAttribute("aria-autocomplete") === "list" && el.getAttribute("aria-haspopup") === "true") {
+        // ARIA-combobox widgets (react-select etc, see fillFromApplicationDefaults
+        // above) never reflect a chosen option in the input's own .value --
+        // the selection instead renders as a separate "single value" chip
+        // elsewhere in the widget. Report from that chip so a real,
+        // successfully-answered question doesn't show as blank here just
+        // because this element type doesn't work like a normal text input.
+        label = getQuestionLabel(el) || getFieldTextKey(el).slice(0, 60);
+        type = "text";
+        // See the matching comment in fillFromApplicationDefaults above --
+        // "value-container" is the minimal real ancestor containing both
+        // the input and its sibling chosen-value chip.
+        const container = el.closest('[class*="value-container"]');
+        const singleValue = container && container.querySelector('[class*="single-value"]');
+        value = (TSENTA_FILLED_ELEMENTS.has(el) && singleValue && singleValue.innerText.trim()) ? singleValue.innerText.trim() : null;
+      } else {
+        label = getQuestionLabel(el) || getFieldTextKey(el).slice(0, 60);
+        type = "text";
+        value = (TSENTA_FILLED_ELEMENTS.has(el) && el.value && el.value.trim()) ? el.value.trim() : null;
+      }
+
+      snapshot.push({ label: label || "(unlabeled field)", type, value, options });
+    });
+    return snapshot;
+  }
+
+  // Explicit programmatic entry point for non-extension drivers -- namely
+  // the native Playwright automation engine, which injects this exact file
+  // into a real (non-extension) browser page rather than loading it as a
+  // content script. Purely additive: the postMessage/chrome.runtime paths
+  // above are untouched. This exists so a direct driver doesn't need a fake
+  // trusted-origin postMessage or a chrome.runtime shim just to reuse the
+  // same field-filling + safety logic the extension uses.
+  window.__tsentaAutoFill = {
+    setApiKey: (key) => { CANDIDATE_PROFILE.apiKey = key; },
+    applyProfile: (prof) => applyRealProfile(prof),
+    fillFromApplicationDefaults: () => fillFromApplicationDefaults(),
+    scanAndFill: () => scanAndFillAllFields(),
+    fillQuestionsWithAI: () => fillQuestionsWithAI(),
+    getUnfilledRequiredFields: () => getUnfilledRequiredFields(),
+    getAllFormFieldsSnapshot: () => getAllFormFieldsSnapshot(),
+  };
+
+  // Execute auto-fill immediately on load & periodically scan for dynamic fields
+  setTimeout(() => {
+    createTsentaFloatingWidget();
+    scanAndFillAllFields();
+  }, 500);
+
+  setInterval(scanAndFillAllFields, 2000);
+
+})();
