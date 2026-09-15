@@ -268,7 +268,21 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 log("Warning: target job link appears inactive, closed, or unavailable.")
 
             # Check if we need to click an initial "Apply" / "Apply Manually" button to open application form
-            visible_inputs = [el for el in page.query_selector_all("input, textarea, select") if el.is_visible()]
+            # Confirmed real on Rippling: a job DESCRIPTION page (not the
+            # application form) can still have a persistent header/nav
+            # "Search" input that's visible on every page of the site --
+            # counting that as "a form field is already here" made this
+            # check skip searching for the real Apply button entirely, so
+            # the button was never clicked and the application never
+            # opened. Site-wide search boxes aren't part of any real
+            # application form, so they shouldn't count here.
+            visible_inputs = [
+                el for el in page.query_selector_all("input, textarea, select")
+                if el.is_visible()
+                and el.get_attribute("type") != "search"
+                and "search" not in (el.get_attribute("placeholder") or "").lower()
+                and "search" not in (el.get_attribute("aria-label") or "").lower()
+            ]
             if len(visible_inputs) == 0:
                 log("No form fields visible on landing page. Searching for 'Apply' / 'Apply Manually' button...")
                 # SmartRecruiters confirmed real: its own button literally
@@ -496,7 +510,15 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 ats_name = "Ashby"
             elif "workable" in url_lower:
                 ats_name = "Workable"
-            elif "indeed" in url_lower:
+            elif "dayforcehcm" in url_lower:
+                # Confirmed real: Dayforce's own job URLs commonly include
+                # a "INDEEDJOBS" path segment for postings sourced via
+                # Indeed (e.g. jobs.dayforcehcm.com/.../INDEEDJOBS/jobs/...)
+                # -- checked BEFORE the generic "indeed" substring check
+                # below, which would otherwise misdetect these as the
+                # Indeed platform itself rather than Dayforce.
+                ats_name = "Dayforce"
+            elif "indeed.com" in url_lower:
                 ats_name = "Indeed"
             elif "ultipro" in url_lower or "ukg" in url_lower:
                 ats_name = "UltiPro/UKG"

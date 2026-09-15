@@ -219,8 +219,61 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     // "employment agreement" question got misfilled with a company name
     // earlier). Instead, target known per-field container classes these
     // platforms use, which are scoped to exactly one field's own label +
-    // input already, not a whole section of them.
-    const fieldContainerText = (el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"]')?.innerText || "").toLowerCase();
+    // input already, not a whole section of them. MuiFormControl-root is
+    // the same kind of per-field-scoped container for Material-UI forms
+    // (confirmed real on Dover, which builds its application forms with
+    // MUI) -- MUI's InputLabel isn't linked via a native <label for>, so
+    // el.labels above is empty and the label text is otherwise
+    // unreachable. But MuiFormControl-root's OWN innerText turned out to
+    // still be empty (confirmed real on Dover) -- MUI's custom label
+    // layout there renders the visible "First Name" text as a SEPARATE
+    // sibling of the form control, one level further up, not inside it.
+    // Climbing from there, bounded and stopping at the first level with
+    // real content (the same approach getQuestionLabel/getGroupQuestionText
+    // already use safely elsewhere in this file) reaches it -- and
+    // crucially stops BEFORE the next level up, which on this exact form
+    // wraps First Name AND Last Name together in one shared row container.
+    // Placeholder/empty-selection junk some sites render as a sibling
+    // widget's own text ("-None-", "N/A", "Select...") -- confirmed real
+    // on Zoho Recruit: the closest-matching container for the First Name
+    // field had exactly this as its ONLY text (from an unrelated nearby
+    // dropdown), 6 characters, not remotely the real "First Name" label.
+    // A bare non-empty check missed this (there WAS text, just not a real
+    // signal); a bare length floor instead broke a genuinely short,
+    // correct, real label elsewhere ("Degree", also 6 characters, on the
+    // local sandbox fixture) by rejecting it too and over-climbing into a
+    // shared ancestor that also contains the neighboring "School /
+    // University" field's own label, cross-contaminating both. Matching
+    // the known-junk SHAPE, not just a length cutoff, is what tells these
+    // two 6-character strings apart correctly.
+    const isPlaceholderJunk = (t) => /^-*\s*(none|n\/a|select\.*|choose\.*|please select)\s*-*$/i.test(t);
+    let fieldContainerText = (el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"]')?.innerText || "").trim();
+    if (!fieldContainerText || isPlaceholderJunk(fieldContainerText)) {
+      let climbNode = el.closest('[class*="MuiFormControl"]') || el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"]') || el.parentElement;
+      fieldContainerText = "";
+      for (let i = 0; i < 4 && climbNode; i++) {
+        const t = (climbNode.innerText || "").trim();
+        // Upper bound, not just a lower one -- confirmed real on Dover: a
+        // field whose own name/id/placeholder/label are all empty (a raw
+        // UUID name, no native <label>) sat right next to a long
+        // disclaimer paragraph ("...please follow the company page on
+        // Linkedin and reach out to our founding recruiter...") that
+        // happened to mention "Linkedin" -- with no length cap, that
+        // whole paragraph became this field's ENTIRE classification
+        // signal, and the plain textKey.includes("linkedin") check
+        // elsewhere in this file matched it, filling a field that isn't
+        // asking for a LinkedIn URL at all with one anyway. A genuine
+        // field label/short custom question is essentially never this
+        // long -- disclaimers and instructional blocks are what runs on
+        // this long, so above the cap this is treated as unreliable and
+        // left out of the blob entirely (the field then has no strong
+        // classification signal and is correctly left blank) rather than
+        // trusted the way a short, real label is.
+        if (t.length >= 3 && t.length <= 150 && !isPlaceholderJunk(t)) { fieldContainerText = t; break; }
+        climbNode = climbNode.parentElement;
+      }
+    }
+    fieldContainerText = fieldContainerText.toLowerCase();
     return `${id} ${name} ${placeholder} ${labelText} ${parentText} ${fieldContainerText} ${ariaLabel}`;
   }
 
