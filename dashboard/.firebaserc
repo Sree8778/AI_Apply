@@ -1,12 +1,20 @@
 {
   "projects": {
-    "default": "recruit-edge-e0d1b"
+    "default": "recruit-edge-e0d1b",
+    "new": "ai-apply-pro"
   },
   "targets": {
     "recruit-edge-e0d1b": {
       "hosting": {
         "ai-apply-dashboard": [
           "ai-apply-dashboard"
+        ]
+      }
+    },
+    "ai-apply-pro": {
+      "hosting": {
+        "ai-apply-dashboard": [
+          "ai-apply-pro"
         ]
       }
     }

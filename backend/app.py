@@ -1,13 +1,19 @@
+import re
 import sys
 import time
 import json
-from flask import Flask, request, jsonify, send_file
+import socket
+import uuid
+import threading
+import ipaddress
+from urllib.parse import urlparse, urljoin
+from flask import Flask, request, jsonify, send_file, Response
 from flask_cors import CORS
 import io
 import os
 import requests
-from ai_engine import solve_questions, generate_cover_letter, map_fields_fallback, parse_resume_file, evaluate_ats_score, generate_mock_questions, grade_mock_answer, suggest_buddy_answer, generate_career_template, generate_tailored_resume, generate_voice_interview_turn, evaluate_voice_interview, enhance_section
-from automation_engine import submit_application_headless
+from ai_engine import solve_questions, generate_cover_letter, map_fields_fallback, parse_resume_file, evaluate_ats_score, generate_mock_questions, grade_mock_answer, suggest_buddy_answer, generate_career_template, generate_tailored_resume, generate_voice_interview_turn, evaluate_voice_interview, enhance_section, classify_inbox_message, generate_assistant_reply
+from automation_engine import submit_application_headless, AUTO_APPLY_REVIEW_HOLD_SECONDS
 from scraper import scrape_linkedin_jobs, scrape_indeed_jobs
 import huggingface_engine
 app = Flask(__name__)
@@ -17,6 +23,19 @@ CORS(app)  # Enable CORS for Chrome Extension and React Dashboard
 def serve_sandbox():
     return send_file('sandbox.html')
 
+@app.route('/sandbox_gated.html', methods=['GET'])
+def serve_sandbox_gated():
+    # Local, safe test harness for multi-step ATS navigation (login/account
+    # gate -> real form) -- lets this be exercised end-to-end without
+    # touching a real company's ATS instance.
+    return send_file('sandbox_gated.html')
+
+@app.route('/sandbox_questions.html', methods=['GET'])
+def serve_sandbox_questions():
+    # Local, safe test harness for radio-group (structured Application
+    # Defaults) and open-ended custom-question (AI-answered) field filling.
+    return send_file('sandbox_questions.html')
+
 @app.route('/api/solve-questions', methods=['POST'])
 def api_solve_questions():
     api_key = request.headers.get('X-Gemini-Key') or request.json.get('apiKey')
@@ -25,6 +44,11 @@ def api_solve_questions():
     questions = data.get('questions', [])
     job_description = data.get('jobDescription', '')
     company_name = data.get('companyName', '')
+    # Optional, parallel to `questions`: each entry is either null (free-text
+    # question) or a list of exact choices for a multiple-choice question
+    # (e.g. a radio group's option labels) -- see solve_questions() for why
+    # the model is constrained to return one of these verbatim.
+    options = data.get('options')
 
     if not api_key:
         return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
@@ -32,12 +56,12 @@ def api_solve_questions():
         return jsonify({"error": "Missing resumeData or questions"}), 400
 
     try:
-        answers = solve_questions(api_key, resume_data, questions, job_description, company_name)
+        answers = solve_questions(api_key, resume_data, questions, job_description, company_name, options)
         return jsonify({"answers": answers}), 200
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/generate-cover-letter', methods=['POST'])
 def api_generate_cover_letter():
@@ -59,7 +83,7 @@ def api_generate_cover_letter():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/map-dom', methods=['POST'])
 def api_map_dom():
@@ -78,7 +102,7 @@ def api_map_dom():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/generate-pdf', methods=['POST'])
 def api_generate_pdf():
@@ -443,7 +467,7 @@ def api_parse_resume():
         parsed_data = parse_resume_file(api_key, file_bytes, filename)
         return jsonify(parsed_data), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 
 @app.route('/api/scrape-url', methods=['POST'])
@@ -482,7 +506,7 @@ def api_ats_score():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/mock-coach', methods=['POST'])
 def api_mock_coach():
@@ -501,7 +525,7 @@ def api_mock_coach():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/mock-coach/grade', methods=['POST'])
 def api_mock_coach_grade():
@@ -521,7 +545,7 @@ def api_mock_coach_grade():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/practice-interview/ai-turn', methods=['POST'])
 def api_practice_interview_ai_turn():
@@ -547,7 +571,7 @@ def api_practice_interview_ai_turn():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/practice-interview/final-feedback', methods=['POST'])
 def api_practice_interview_final_feedback():
@@ -569,7 +593,7 @@ def api_practice_interview_final_feedback():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/interview-buddy', methods=['POST'])
 def api_interview_buddy():
@@ -585,6 +609,22 @@ def api_interview_buddy():
     try:
         hints = suggest_buddy_answer(api_key, question, resume_data)
         return jsonify(hints), 200
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
+
+@app.route('/api/assistant/chat', methods=['POST'])
+def api_assistant_chat():
+    api_key = request.headers.get('X-Gemini-Key') or (request.json or {}).get('apiKey') or os.environ.get('GEMINI_API_KEY', '')
+    data = request.json or {}
+    message = data.get('message', '')
+    conversation = data.get('conversation', [])
+    page_context = data.get('pageContext', {})
+
+    try:
+        result = generate_assistant_reply(api_key, message, conversation, page_context)
+        return jsonify(result), 200
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -609,13 +649,152 @@ def api_career_write():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
+
+# In-memory store for live auto-apply runs started via /api/auto-apply/start.
+# Fine for a single-process local dev server (this app has no multi-worker
+# deployment); an execution is small and short-lived (cleared implicitly by
+# process restart), so no eviction logic is needed.
+AUTO_APPLY_EXECUTIONS = {}
+_auto_apply_executions_lock = threading.Lock()
+
+
+def _fetch_job_description_text(job_url):
+    """Best-effort plaintext snapshot of the job posting, used only as
+    tailoring context. Many ATS postings render client-side, so a plain GET
+    can come back thin or empty -- callers must treat this as optional."""
+    try:
+        resp = requests.get(job_url, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(resp.text, "html.parser")
+        for tag in soup(["script", "style", "nav", "footer", "header"]):
+            tag.decompose()
+        text = re.sub(r"\n{3,}", "\n\n", soup.get_text("\n").strip())
+        return text[:6000]
+    except Exception:
+        return ""
+
+
+def _run_auto_apply_execution(execution_id, api_key, resume_data, resume_pdf_base64, job_url, mode, headed, resume_optimization_level):
+    def update(**patch):
+        with _auto_apply_executions_lock:
+            AUTO_APPLY_EXECUTIONS[execution_id].update(patch)
+
+    def append_log(msg):
+        with _auto_apply_executions_lock:
+            AUTO_APPLY_EXECUTIONS[execution_id]["log"].append(msg)
+            AUTO_APPLY_EXECUTIONS[execution_id]["message"] = msg
+
+    try:
+        effective_resume_data = resume_data
+        tailored_markdown = None
+
+        # Always fetch the JD text (not just when tailoring is on) -- this
+        # is what the live-apply page's "JD" tab and the review page show;
+        # previously it only ran as tailoring context, so with tailoring off
+        # the JD tab had nothing to show at all.
+        update(stage="tailoring" if resume_optimization_level and resume_optimization_level != "off" else "applying", message="Reading the job posting...")
+        append_log(f"Fetching job description from {job_url}...")
+        job_description = _fetch_job_description_text(job_url)
+        if job_description:
+            update(jobDescription=job_description)
+        else:
+            append_log("Couldn't read the job posting page (many ATS pages render client-side and block plain GETs) -- continuing without it.")
+
+        if resume_optimization_level and resume_optimization_level != "off":
+            if job_description:
+                try:
+                    update(stage="tailoring", message="Tailoring your resume to this role...")
+                    append_log("Tailoring resume against the job description (AI)...")
+                    tailored = generate_tailored_resume(api_key, resume_data, job_description)
+                    tailored_markdown = tailored.get("markdown") if isinstance(tailored, dict) else None
+                    if tailored_markdown:
+                        append_log("Tailored resume generated -- attached to this application's record.")
+                        update(tailoredResumeMarkdown=tailored_markdown)
+                except Exception as tailor_err:
+                    append_log(f"Resume tailoring skipped ({tailor_err}) -- continuing with your existing resume.")
+            else:
+                append_log("No job description available -- continuing with your existing resume, untailored.")
+
+        update(stage="applying", message="Opening the application...")
+        result = submit_application_headless(
+            api_key, effective_resume_data, job_url, mode,
+            headed=headed, resume_pdf_base64=resume_pdf_base64,
+            on_progress=lambda msg: append_log(msg),
+        )
+        if tailored_markdown:
+            result["tailored_resume_markdown"] = tailored_markdown
+        if job_description:
+            result["job_description"] = job_description
+        update(status="completed", stage="done", message="Done.", result=result)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        update(status="failed", stage="failed", message=str(e), error=str(e))
+
+
+@app.route('/api/auto-apply/start', methods=['POST'])
+def api_auto_apply_start():
+    """Async counterpart to /api/auto-apply/submit: kicks off the same
+    automation in a background thread and returns immediately with an id to
+    poll via /api/auto-apply/status/<id> -- lets the frontend show real
+    live progress (tailoring -> filling -> submitting) instead of staring
+    at a blank spinner for the whole (often 30-90s) run."""
+    api_key = request.headers.get('X-Gemini-Key') or request.json.get('apiKey') or os.environ.get('GEMINI_API_KEY', '')
+    data = request.json or {}
+    resume_data = data.get('resumeData', {})
+    resume_pdf_base64 = data.get('resumePdfBase64', '')
+    job_url = data.get('jobUrl', '')
+    mode = data.get('mode', 'hybrid')
+    resume_optimization_level = data.get('resumeOptimizationLevel', 'off')
+
+    if not job_url:
+        return jsonify({"error": "Missing jobUrl"}), 400
+
+    headed = bool(data.get('watchLive') is not False and (data.get('watchLive') or data.get('headed') or mode in ['live', 'hybrid', 'manual', 'auto']))
+    # The Windows desktop-console launch path (see /api/auto-apply/submit)
+    # needs its own subprocess-output-file wiring to stream progress, which
+    # this first pass doesn't do -- live runs use the direct (non-console)
+    # Playwright path so on_progress actually fires.
+    headed = headed and sys.platform != "win32"
+
+    execution_id = str(uuid.uuid4())
+    with _auto_apply_executions_lock:
+        AUTO_APPLY_EXECUTIONS[execution_id] = {
+            "status": "running",
+            "stage": "starting",
+            "message": "Starting application...",
+            "log": [],
+            "result": None,
+            "error": None,
+            "tailoredResumeMarkdown": None,
+            "startedAt": time.time(),
+        }
+
+    thread = threading.Thread(
+        target=_run_auto_apply_execution,
+        args=(execution_id, api_key, resume_data, resume_pdf_base64, job_url, mode, headed, resume_optimization_level),
+        daemon=True,
+    )
+    thread.start()
+    return jsonify({"executionId": execution_id}), 200
+
+
+@app.route('/api/auto-apply/status/<execution_id>', methods=['GET'])
+def api_auto_apply_status(execution_id):
+    with _auto_apply_executions_lock:
+        execution = AUTO_APPLY_EXECUTIONS.get(execution_id)
+        if not execution:
+            return jsonify({"error": "Unknown execution id"}), 404
+        return jsonify(dict(execution)), 200
+
 
 @app.route('/api/auto-apply/submit', methods=['POST'])
 def api_auto_apply_submit():
     api_key = request.headers.get('X-Gemini-Key') or request.json.get('apiKey') or os.environ.get('GEMINI_API_KEY', '')
     data = request.json or {}
     resume_data = data.get('resumeData', {})
+    resume_pdf_base64 = data.get('resumePdfBase64', '')
     job_url = data.get('jobUrl', '')
     mode = data.get('mode', 'hybrid')
 
@@ -624,7 +803,7 @@ def api_auto_apply_submit():
 
     try:
         headed = bool(data.get('watchLive') is not False and (data.get('watchLive') or data.get('headed') or mode in ['live', 'hybrid', 'manual', 'auto']))
-        
+
         # On Windows, launch as an interactive desktop console subprocess so Microsoft Edge opens directly on user's active screen!
         if headed and sys.platform == "win32":
             import tempfile
@@ -637,6 +816,7 @@ def api_auto_apply_submit():
             config_payload = {
                 "apiKey": api_key,
                 "resumeData": resume_data,
+                "resumePdfBase64": resume_pdf_base64,
                 "jobUrl": job_url,
                 "mode": mode
             }
@@ -645,7 +825,12 @@ def api_auto_apply_submit():
 
             cmd = [sys.executable, "backend/run_edge_gui_standalone.py", input_tmp, output_tmp]
             proc = subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
-            proc.wait(timeout=120)
+            # Must exceed automation_engine's own review-hold wait
+            # (AUTO_APPLY_REVIEW_HOLD_SECONDS) plus realistic navigation/fill
+            # time, or this kills a browser the user is still reviewing.
+            # These two used to drift independently (a fixed 120s here vs a
+            # fixed 60s hold there) and could already collide on a slow page.
+            proc.wait(timeout=AUTO_APPLY_REVIEW_HOLD_SECONDS + 90)
 
             if os.path.exists(output_tmp):
                 with open(output_tmp, 'r', encoding='utf-8') as f:
@@ -656,12 +841,12 @@ def api_auto_apply_submit():
                 except: pass
                 return jsonify(result), 200
 
-        result = submit_application_headless(api_key, resume_data, job_url, mode, headed=headed)
+        result = submit_application_headless(api_key, resume_data, job_url, mode, headed=headed, resume_pdf_base64=resume_pdf_base64)
         return jsonify(result), 200
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/search-jobs', methods=['GET'])
 def api_search_jobs():
@@ -716,7 +901,7 @@ def api_search_jobs():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/tailor-resume', methods=['POST'])
 def api_tailor_resume():
@@ -737,7 +922,7 @@ def api_tailor_resume():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/generate-latex-resume', methods=['POST'])
 def api_generate_latex_resume():
@@ -758,7 +943,7 @@ def api_generate_latex_resume():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/rewrite-section', methods=['POST'])
 def api_rewrite_section():
@@ -780,7 +965,7 @@ def api_rewrite_section():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/generate-resume-pdf', methods=['POST'])
 def api_generate_resume_pdf():
@@ -812,7 +997,7 @@ def api_generate_resume_pdf():
             browser.close()
     except Exception as e:
         print(f"[PDF Compiler Error] Failed compiling resume: {e}")
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
     mem_file = io.BytesIO(pdf_bytes)
     return send_file(
@@ -843,7 +1028,7 @@ def api_generate_outreach():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/parse-job-details', methods=['POST'])
 def api_parse_job_details():
@@ -865,7 +1050,7 @@ def api_parse_job_details():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/enhance-section', methods=['POST'])
 def api_enhance_section():
@@ -887,7 +1072,7 @@ def api_enhance_section():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 from recruiter_sourcing import source_candidates_headless
 
@@ -906,7 +1091,7 @@ def api_recruiter_search_candidates():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
 @app.route('/api/recruiter/generate-outreach', methods=['POST'])
 def api_recruiter_generate_outreach():
@@ -966,6 +1151,342 @@ def test_huggingface_connection():
         return jsonify(res), 200
     else:
         return jsonify(res), 400
+
+
+_PROXY_RATE_LIMIT = {}  # client_ip -> [timestamp, ...]
+_PROXY_RATE_LIMIT_MAX = 20
+_PROXY_RATE_LIMIT_WINDOW_SEC = 60
+
+def _proxy_rate_limited(client_ip):
+    now = time.time()
+    recent = [t for t in _PROXY_RATE_LIMIT.get(client_ip, []) if now - t < _PROXY_RATE_LIMIT_WINDOW_SEC]
+    recent.append(now)
+    _PROXY_RATE_LIMIT[client_ip] = recent
+    return len(recent) > _PROXY_RATE_LIMIT_MAX
+
+def _is_private_or_reserved_ip(ip_str):
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return True  # unparseable -> treat as unsafe
+    return (
+        ip.is_private or ip.is_loopback or ip.is_link_local
+        or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+    )
+
+def _validate_proxy_target(url):
+    """
+    SSRF guard for the job-page proxy: resolves the URL's hostname and
+    rejects it if any resolved IP is private/internal/link-local. Checking
+    the DNS-resolved address (not just the hostname string) is what actually
+    stops this being used to reach cloud metadata endpoints, localhost, or
+    internal services -- a hostname-string allowlist alone wouldn't catch a
+    hostname that simply resolves to an internal IP.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        return False, "Only http/https URLs are allowed."
+    if not parsed.hostname:
+        return False, "Invalid URL."
+    try:
+        addrinfo = socket.getaddrinfo(parsed.hostname, None)
+    except socket.gaierror:
+        return False, "Could not resolve host."
+    for _, _, _, _, sockaddr in addrinfo:
+        if _is_private_or_reserved_ip(sockaddr[0]):
+            return False, "Refusing to proxy a request to a private/internal address."
+    return True, None
+
+def _safe_fetch_for_proxy(url, headers, max_redirects=3):
+    """
+    Fetches with redirects followed manually (not via requests'
+    allow_redirects=True) so EVERY hop gets re-validated -- otherwise an
+    initially-valid public URL could 302 to an internal address and bypass
+    the SSRF check entirely.
+    """
+    for _ in range(max_redirects + 1):
+        is_valid, err = _validate_proxy_target(url)
+        if not is_valid:
+            raise ValueError(err)
+        res = requests.get(url, headers=headers, timeout=8, allow_redirects=False)
+        if res.status_code in (301, 302, 303, 307, 308) and res.headers.get('Location'):
+            url = urljoin(url, res.headers['Location'])
+            continue
+        return res, url
+    raise ValueError("Too many redirects.")
+
+@app.route('/api/proxy-job-page', methods=['GET'])
+def proxy_job_page():
+    url = request.args.get('url')
+    if not url:
+        return jsonify({"error": "Missing url parameter"}), 400
+
+    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr or 'unknown').split(',')[0].strip()
+    if _proxy_rate_limited(client_ip):
+        return jsonify({"error": "Too many requests. Please slow down."}), 429
+
+    try:
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.5',
+            'Referer': url
+        }
+        res, final_url = _safe_fetch_for_proxy(url, headers)
+        html = res.text
+
+        parsed = urlparse(final_url)
+
+        ext_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../extension/content.js'))
+        with open(ext_path, 'r', encoding='utf-8') as f:
+            script_code = f.read()
+
+            spa_router_override = '<script>(function() { try { var realPath = "' + parsed.path + '"; if (window.history && window.history.replaceState) { window.history.replaceState(null, "", realPath); } } catch(e) {} })();</script>'
+
+        script_tag = spa_router_override + "\n<script>\n" + script_code + "\n</script>"
+        base_tag = f'<base href="{final_url}" />'
+
+        m = re.search(r'<head[^>]*>', html, flags=re.IGNORECASE)
+        if m:
+            idx = m.end()
+            html = html[:idx] + base_tag + script_tag + html[idx:]
+        else:
+            m2 = re.search(r'<body[^>]*>', html, flags=re.IGNORECASE)
+            if m2:
+                idx = m2.end()
+                html = html[:idx] + script_tag + html[idx:]
+            else:
+                html = base_tag + script_tag + html
+
+        return Response(html, mimetype='text/html')
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/job-watchlist', methods=['GET'])
+def api_job_watchlist_get():
+    user_id = request.args.get('userId')
+    if not user_id:
+        return jsonify({"error": "Missing userId"}), 400
+    try:
+        from firestore_client import get_watchlist
+        return jsonify(get_watchlist(user_id)), 200
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/job-watchlist/add', methods=['POST'])
+def api_job_watchlist_add():
+    data = request.json or {}
+    user_id = data.get('userId')
+    company_input = data.get('companyInput', '').strip()
+    if not user_id:
+        return jsonify({"error": "Missing userId"}), 400
+    if not company_input:
+        return jsonify({"error": "Missing companyInput"}), 400
+    try:
+        import uuid
+        from job_discovery import resolve_ats_board
+        from firestore_client import add_to_watchlist
+        resolved = resolve_ats_board(company_input)
+        if not resolved:
+            return jsonify({"error": f"Couldn't find a Greenhouse, Lever, or Ashby job board for '{company_input}'. Try pasting the exact career-page URL instead."}), 404
+        entry = {
+            "id": str(uuid.uuid4()),
+            "name": resolved["companyName"],
+            "atsType": resolved["atsType"],
+            "boardToken": resolved["boardToken"],
+            "addedAt": time.time(),
+        }
+        watchlist = add_to_watchlist(user_id, entry)
+        return jsonify({"watchlist": watchlist, "resolved": resolved}), 200
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/job-watchlist/<company_id>', methods=['DELETE'])
+def api_job_watchlist_remove(company_id):
+    user_id = request.args.get('userId')
+    if not user_id:
+        return jsonify({"error": "Missing userId"}), 400
+    try:
+        from firestore_client import remove_from_watchlist
+        return jsonify(remove_from_watchlist(user_id, company_id)), 200
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/discover-jobs/feed', methods=['GET'])
+def api_discover_jobs_feed():
+    user_id = request.args.get('userId')
+    if not user_id:
+        return jsonify({"error": "Missing userId"}), 400
+    try:
+        from firestore_client import get_feed
+        limit = int(request.args.get('limit', 100))
+        return jsonify(get_feed(user_id, limit=limit)), 200
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/discover-jobs/run-for-user', methods=['POST'])
+def api_discover_jobs_run_for_user():
+    # Manual "Check Now" button in the UI -- scoped to just the calling
+    # user's own watchlist, so (unlike /run) it's safe without the shared
+    # scheduler secret.
+    data = request.json or {}
+    user_id = data.get('userId')
+    if not user_id:
+        return jsonify({"error": "Missing userId"}), 400
+    try:
+        from firestore_client import get_watchlist, filter_new_jobs
+        from job_discovery import fetch_company_jobs
+
+        companies = get_watchlist(user_id)
+        new_count = 0
+        for company in companies:
+            jobs = fetch_company_jobs(company['atsType'], company['boardToken'], company['name'])
+            new_count += len(filter_new_jobs(user_id, jobs))
+        return jsonify({"companiesChecked": len(companies), "newJobsFound": new_count}), 200
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/discover-jobs/mark-applied', methods=['POST'])
+def api_discover_jobs_mark_applied():
+    data = request.json or {}
+    user_id = data.get('userId')
+    job_id = data.get('jobId')
+    if not user_id or not job_id:
+        return jsonify({"error": "Missing userId or jobId"}), 400
+    try:
+        from firestore_client import mark_job_applied
+        mark_job_applied(user_id, job_id)
+        return jsonify({"success": True}), 200
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 404
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/discover-jobs/run', methods=['POST'])
+def api_discover_jobs_run():
+    # Triggered by Cloud Scheduler, not the browser -- no per-user session to
+    # check, so it's gated by a shared secret instead. Configure the SAME
+    # value as the DISCOVERY_SECRET env var on this service and as a custom
+    # header on the Scheduler job; without a secret configured at all, this
+    # refuses to run rather than silently operating unauthenticated.
+    expected_secret = os.environ.get('DISCOVERY_SECRET')
+    if not expected_secret:
+        return jsonify({"error": "DISCOVERY_SECRET is not configured on the server"}), 500
+    if request.headers.get('X-Discovery-Secret') != expected_secret:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    try:
+        from firestore_client import get_all_watchlist_users, get_watchlist, filter_new_jobs
+        from job_discovery import fetch_company_jobs
+
+        summary = {}
+        for user_id in get_all_watchlist_users():
+            companies = get_watchlist(user_id)
+            new_count = 0
+            for company in companies:
+                jobs = fetch_company_jobs(company['atsType'], company['boardToken'], company['name'])
+                new_jobs = filter_new_jobs(user_id, jobs)
+                new_count += len(new_jobs)
+            summary[user_id] = {"companiesChecked": len(companies), "newJobsFound": new_count}
+
+        return jsonify({"usersProcessed": len(summary), "summary": summary}), 200
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/inbox/alias', methods=['GET'])
+def api_inbox_alias():
+    user_id = request.args.get('userId')
+    candidate_name = request.args.get('candidateName', '')
+    if not user_id:
+        return jsonify({"error": "Missing userId"}), 400
+    try:
+        from firestore_client import get_or_create_inbox_alias
+        alias = get_or_create_inbox_alias(user_id, candidate_name)
+        return jsonify({"alias": alias}), 200
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/inbox/messages', methods=['GET'])
+def api_inbox_messages():
+    user_id = request.args.get('userId')
+    category = request.args.get('category')
+    if not user_id:
+        return jsonify({"error": "Missing userId"}), 400
+    try:
+        from firestore_client import get_inbox_messages
+        messages = get_inbox_messages(user_id, category=category)
+        return jsonify({"messages": messages}), 200
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/inbox/receive', methods=['POST'])
+def api_inbox_receive():
+    # Inbound-email providers (SendGrid Inbound Parse, Mailgun Routes) POST
+    # here on every message sent to the configured domain -- there's no
+    # per-user session, and most of these providers can't attach custom
+    # headers to the webhook call, so the shared secret is a query param
+    # embedded directly in the webhook URL you configure with the provider
+    # (…/api/inbox/receive?secret=<value>), not a header. Configure the SAME
+    # value as the INBOX_SECRET env var; without one configured, this
+    # refuses to run rather than silently accepting unauthenticated mail.
+    expected_secret = os.environ.get('INBOX_SECRET')
+    if not expected_secret:
+        return jsonify({"error": "INBOX_SECRET is not configured on the server"}), 500
+    if request.args.get('secret') != expected_secret:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    try:
+        from firestore_client import get_db
+        # SendGrid's Inbound Parse posts multipart/form-data with these
+        # field names; Mailgun's Routes use different field names ('sender',
+        # 'body-plain') -- accept either so switching providers later
+        # doesn't require a code change here, just re-pointing the webhook.
+        form = request.form
+        to_addr = form.get('to') or form.get('recipient') or ''
+        from_addr = form.get('from') or form.get('sender') or ''
+        subject = form.get('subject', '')
+        body_text = form.get('text') or form.get('body-plain') or ''
+
+        alias_match = re.search(r'([\w.+-]+@[\w.-]+)', to_addr)
+        alias = alias_match.group(1).lower() if alias_match else None
+        if not alias:
+            return jsonify({"error": "Could not parse a recipient address from the payload"}), 400
+
+        # Reverse-lookup: find which uid this alias belongs to. user_settings
+        # is small (one doc per user with an alias), so a direct query on the
+        # indexed field is fine -- no need for a separate alias->uid index
+        # collection at this scale.
+        matches = list(get_db().collection("user_settings").where("inboxAlias", "==", alias).limit(1).stream())
+        if not matches:
+            return jsonify({"error": f"No user found for alias {alias}"}), 404
+        user_id = matches[0].id
+
+        api_key = request.headers.get('X-Gemini-Key') or os.environ.get('GEMINI_API_KEY', '')
+        category = classify_inbox_message(api_key, subject, body_text)
+
+        from firestore_client import store_inbox_message
+        message_id = store_inbox_message(user_id, {
+            "from": from_addr,
+            "subject": subject,
+            "bodyText": body_text,
+            "category": category,
+        })
+        return jsonify({"success": True, "messageId": message_id, "category": category}), 200
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
 
 if __name__ == '__main__':
     # Local dev only. In Cloud Run, gunicorn imports `app` directly (see Dockerfile)

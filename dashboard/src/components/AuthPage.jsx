@@ -1,49 +1,16 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  signUpWithEmail, 
-  signInWithEmail, 
-  subscribeToAuthChanges,
-  getFirebaseApp 
+import React, { useState } from 'react';
+import {
+  signUpWithEmail,
+  signInWithEmail,
 } from '../firebase.js';
-import { Mail, Lock, Database, ArrowRight, ShieldCheck, Info } from 'lucide-react';
+import { Mail, Lock, ArrowRight, ShieldCheck, Info } from 'lucide-react';
 
-export default function AuthPage({ firebaseConfig, setFirebaseConfig, onLoginSuccess, onSkipAuth }) {
+export default function AuthPage({ firebaseConfig, onLoginSuccess, onSkipAuth }) {
   const [isSignUp, setIsSignUp] = useState(false);
-  const [configInput, setConfigInput] = useState(firebaseConfig || '');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [showConfigSetup, setShowConfigSetup] = useState(!firebaseConfig);
-
-  // Validate and save Firebase config
-  const handleSaveConfig = (e) => {
-    e.preventDefault();
-    setError('');
-    
-    try {
-      const cleanConfig = configInput.trim();
-      if (!cleanConfig) {
-        throw new Error("Configuration cannot be empty.");
-      }
-      
-      const parsed = JSON.parse(cleanConfig);
-      if (!parsed.apiKey || !parsed.projectId || !parsed.authDomain) {
-        throw new Error("Missing critical Firebase properties (apiKey, projectId, authDomain).");
-      }
-      
-      // Test initialize
-      const app = getFirebaseApp(cleanConfig);
-      if (!app) {
-        throw new Error("Failed to initialize Firebase with the provided configuration.");
-      }
-      
-      setFirebaseConfig(cleanConfig);
-      setShowConfigSetup(false);
-    } catch (err) {
-      setError(err.message || "Invalid JSON configuration format.");
-    }
-  };
 
   // Submit sign in / sign up
   const handleSubmitAuth = async (e) => {
@@ -142,48 +109,7 @@ export default function AuthPage({ firebaseConfig, setFirebaseConfig, onLoginSuc
           </div>
         )}
 
-        {showConfigSetup ? (
-          /* Firebase config onboarding */
-          <form onSubmit={handleSaveConfig}>
-            <div style={{ textAlign: 'left', marginBottom: '24px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                <Database size={16} style={{ color: 'var(--primary)' }} />
-                <label className="form-label" style={{ margin: 0, fontWeight: '600' }}>Bring Your Own Firebase (BYOF)</label>
-              </div>
-              <p style={{ fontSize: '12px', color: '#a1a1aa', lineHeight: '1.5', margin: '0 0 16px 0' }}>
-                Paste your Firebase Project Configuration JSON below to unlock account creation, secure sign-in, and cross-device cloud synchronization.
-              </p>
-              
-              <textarea
-                className="form-control"
-                style={{
-                  minHeight: '150px',
-                  fontFamily: 'monospace',
-                  fontSize: '11px',
-                  lineHeight: '1.4',
-                  background: 'rgba(0,0,0,0.2)',
-                  borderColor: 'rgba(255,255,255,0.1)',
-                  borderRadius: '8px',
-                  padding: '12px'
-                }}
-                placeholder={`{\n  "apiKey": "AIzaSy...",\n  "authDomain": "your-app.firebaseapp.com",\n  "projectId": "your-app-id",\n  "storageBucket": "your-app.appspot.com",\n  "messagingSenderId": "...",\n  "appId": "..."\n}`}
-                value={configInput}
-                onChange={(e) => setConfigInput(e.target.value)}
-                required
-              />
-            </div>
-
-            <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '12px', fontSize: '14px', borderRadius: '8px' }}>
-              Save & Initialize Workspace <ArrowRight size={14} style={{ marginLeft: '6px' }} />
-            </button>
-
-            <div style={{ marginTop: '20px', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '16px' }}>
-              <button type="button" onClick={onSkipAuth} style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '13px', fontWeight: '500', textDecoration: 'underline' }}>
-                Continue in Local Mode (Local Storage Only)
-              </button>
-            </div>
-          </form>
-        ) : (
+        {(
           /* Login / Signup form */
           <form onSubmit={handleSubmitAuth}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px', textAlign: 'left' }}>
@@ -235,10 +161,7 @@ export default function AuthPage({ firebaseConfig, setFirebaseConfig, onLoginSuc
               </button>
             </div>
 
-            <div style={{ marginTop: '20px', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '16px', display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-              <button type="button" onClick={() => setShowConfigSetup(true)} style={{ background: 'none', border: 'none', color: '#a1a1aa', cursor: 'pointer', textDecoration: 'underline' }}>
-                Change Firebase Config
-              </button>
+            <div style={{ marginTop: '20px', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '16px', textAlign: 'center', fontSize: '12px' }}>
               <button type="button" onClick={onSkipAuth} style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontWeight: '500', textDecoration: 'underline' }}>
                 Use Local Storage Mode
               </button>

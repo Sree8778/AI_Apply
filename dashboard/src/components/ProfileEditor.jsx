@@ -21,6 +21,7 @@ import LinkExtension from "@tiptap/extension-link";
 import PlaceholderExtension from "@tiptap/extension-placeholder";
 import {
   Award as IconAward,
+  BookOpen as IconBookOpen,
   Bold as IconBold,
   Briefcase as IconBriefcase,
   FileText as IconFileText,
@@ -38,6 +39,113 @@ import {
   Zap as IconZap,
   Sparkles as IconSparkles
 } from "lucide-react";
+
+// Application Defaults: facts the candidate states about themselves ONCE,
+// explicitly, so real applications never have to guess at them. This is
+// the completion of a safety principle already enforced in
+// extension/content.js (isIdentityQuestion/isConsentGroup never let AI
+// guess at identity questions) -- it doesn't relax that principle, it gives
+// it a truthful source to draw from instead of leaving these fields blank
+// on every single application forever. Every field here defaults to "" and
+// the UI must never pre-select a value -- the candidate opts in per field,
+// including explicitly choosing a "decline to answer"-style option.
+export const WORK_AUTH_BASIS_OPTIONS = [
+    "US Citizen", "Permanent Resident (Green Card)", "Temporary work authorization", "Other",
+  ],
+  SPONSORSHIP_OPTIONS = ["No", "Yes, now", "Yes, in the future"],
+  YES_NO_OPTIONS = ["Yes", "No"],
+  // Exact EEO-1 race/ethnicity category language (US federal standard,
+  // confirmed matching real ATS forms) -- using the real, standardized
+  // phrasing here is what makes verbatim-match auto-fill against a real
+  // ATS's own option text actually work.
+  RACE_OPTIONS = [
+    "Hispanic or Latino",
+    "White (Not Hispanic or Latino)",
+    "Black or African American (Not Hispanic or Latino)",
+    "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)",
+    "Asian (Not Hispanic or Latino)",
+    "American Indian or Alaska Native (Not Hispanic or Latino)",
+    "Two or More Races (Not Hispanic or Latino)",
+    "Decline to self-identify",
+  ],
+  GENDER_OPTIONS = ["Male", "Female", "Decline to self-identify"],
+  // Standard VEVRAA veteran self-identification language.
+  VETERAN_STATUS_OPTIONS = [
+    "I identify as one or more of the classifications of protected veteran listed above",
+    "I am not a protected veteran",
+    "I decline to self-identify for protected veteran status",
+  ],
+  // Standard OFCCP disability self-identification language.
+  DISABILITY_STATUS_OPTIONS = [
+    "Yes, I have a disability, or have had one in the past",
+    "No, I do not have a disability and have not had one in the past",
+    "I do not want to answer",
+  ],
+  EMPTY_APPLICATION_DEFAULTS = {
+    workAuthorization: { country: "United States", authorizationBasis: "", visaType: "", authorizedToWork: "", needsSponsorship: "" },
+    citizenship: "",
+    // Multi-select companion to the legacy flat `citizenship` string above --
+    // additive, not a replacement, so anything still reading `citizenship`
+    // (kept comma-joined in sync) never breaks.
+    citizenshipCountries: [],
+    workPreferences: { inPersonOk: "", canRelocate: "", startImmediately: "", hasTransport: "", needsAccommodations: "" },
+    background: { priorEmployee: "", govClearance: "", govTies: "" },
+    voluntarySelfId: { gender: "", race: "", veteranStatus: "", disabilityStatus: "" },
+    // Onboarding-wizard-only fields (Step 5/6) -- stored and synced exactly
+    // like the rest of applicationDefaults (same precedent as apiKey: plain
+    // value in the same Firestore payload, no separate secrets handling).
+    atsAccountPassword: "",
+    resumeOptimizationLevel: "off",
+    reviewBeforeSubmit: true,
+    onboardingCompleted: false,
+  },
+  // Fills in any missing keys with blanks rather than assuming shape --
+  // safe against older saved profiles that predate this section entirely.
+  mergeApplicationDefaults = (partial) => ({
+    workAuthorization: { ...EMPTY_APPLICATION_DEFAULTS.workAuthorization, ...(partial?.workAuthorization || {}) },
+    citizenship: partial?.citizenship || "",
+    citizenshipCountries: partial?.citizenshipCountries || [],
+    workPreferences: { ...EMPTY_APPLICATION_DEFAULTS.workPreferences, ...(partial?.workPreferences || {}) },
+    background: { ...EMPTY_APPLICATION_DEFAULTS.background, ...(partial?.background || {}) },
+    voluntarySelfId: { ...EMPTY_APPLICATION_DEFAULTS.voluntarySelfId, ...(partial?.voluntarySelfId || {}) },
+    atsAccountPassword: partial?.atsAccountPassword || "",
+    resumeOptimizationLevel: partial?.resumeOptimizationLevel || "off",
+    reviewBeforeSubmit: partial?.reviewBeforeSubmit !== undefined ? partial.reviewBeforeSubmit : true,
+    onboardingCompleted: !!partial?.onboardingCompleted,
+  });
+
+// Weighted fill-percentage across the profile's canonical top-level keys --
+// not every field is equally "does this profile work," so structural
+// sections (work history / education / skills) count for more than a
+// single optional contact field.
+export function computeProfileCompleteness(profile) {
+  if (!profile) return 0;
+  const p = profile.personal || {};
+  const ad = profile.applicationDefaults;
+  const applicationDefaultsTouched = !!ad && [
+    ad.workAuthorization?.authorizationBasis, ad.workAuthorization?.authorizedToWork, ad.workAuthorization?.needsSponsorship,
+    ad.citizenship,
+    ad.workPreferences?.canRelocate, ad.workPreferences?.startImmediately, ad.workPreferences?.inPersonOk,
+    ad.background?.priorEmployee, ad.background?.govClearance,
+    ad.voluntarySelfId?.gender, ad.voluntarySelfId?.race, ad.voluntarySelfId?.veteranStatus, ad.voluntarySelfId?.disabilityStatus,
+  ].some((v) => v !== undefined && v !== null && v !== "");
+
+  const checks = [
+    { pass: !!p.name, weight: 10 },
+    { pass: !!p.email, weight: 10 },
+    { pass: !!p.phone, weight: 5 },
+    { pass: !!p.location, weight: 5 },
+    { pass: !!(profile.summary && profile.summary.trim()), weight: 15 },
+    { pass: (profile.work_history || []).length > 0, weight: 15 },
+    { pass: (profile.education || []).length > 0, weight: 15 },
+    { pass: (profile.skills || []).length > 0, weight: 15 },
+    { pass: applicationDefaultsTouched, weight: 10 },
+  ];
+  const totalWeight = checks.reduce((sum, c) => sum + c.weight, 0);
+  const earnedWeight = checks.reduce((sum, c) => sum + (c.pass ? c.weight : 0), 0);
+  return Math.round((earnedWeight / totalWeight) * 100);
+}
+
 const LANGUAGE_PROFICIENCY_LEVELS = [
     "Native",
     "Fluent",
@@ -79,7 +187,7 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
         editorProps: {
           attributes: {
             class:
-              "prose prose-sm max-w-none text-white focus:outline-none min-h-[120px] p-3 rounded-md border border-white/20 bg-white/5",
+              "prose prose-sm max-w-none text-slate-900 focus:outline-none min-h-[120px] p-3 rounded-md border border-slate-300 bg-slate-100",
           },
         },
         injectCSS: !1,
@@ -97,7 +205,7 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
       }
     }, [value, editor]);
     return !mounted || !editor ? (
-      <div className="min-h-[120px] p-3 rounded-md border border-white/20 bg-white/5 text-white placeholder-gray-400">
+      <div className="min-h-[120px] p-3 rounded-md border border-slate-300 bg-slate-100 text-slate-900 placeholder-slate-400">
         {placeholder || "Loading editor..."}
       </div>
     ) : (
@@ -107,13 +215,13 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
           marginTop: "4px",
         }}
       >
-        <div className="flex items-center gap-1 p-1 rounded-t-md border-t border-x border-white/20 bg-white/5 text-white">
+        <div className="flex items-center gap-1 p-1 rounded-t-md border-t border-x border-slate-300 bg-slate-100 text-slate-900">
           <button
             onClick={() => editor.chain().focus().toggleBold().run()}
             className={
               editor.isActive("bold")
-                ? "p-1.5 rounded bg-white/20"
-                : "p-1.5 rounded hover:bg-white/10"
+                ? "p-1.5 rounded bg-slate-200"
+                : "p-1.5 rounded hover:bg-slate-200"
             }
             type="button"
           >
@@ -123,8 +231,8 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
             onClick={() => editor.chain().focus().toggleItalic().run()}
             className={
               editor.isActive("italic")
-                ? "p-1.5 rounded bg-white/20"
-                : "p-1.5 rounded hover:bg-white/10"
+                ? "p-1.5 rounded bg-slate-200"
+                : "p-1.5 rounded hover:bg-slate-200"
             }
             type="button"
           >
@@ -134,8 +242,8 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
             onClick={() => editor.chain().focus().toggleBulletList().run()}
             className={
               editor.isActive("bulletList")
-                ? "p-1.5 rounded bg-white/20"
-                : "p-1.5 rounded hover:bg-white/10"
+                ? "p-1.5 rounded bg-slate-200"
+                : "p-1.5 rounded hover:bg-slate-200"
             }
             type="button"
           >
@@ -145,8 +253,8 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
             onClick={() => editor.chain().focus().toggleOrderedList().run()}
             className={
               editor.isActive("orderedList")
-                ? "p-1.5 rounded bg-white/20"
-                : "p-1.5 rounded hover:bg-white/10"
+                ? "p-1.5 rounded bg-slate-200"
+                : "p-1.5 rounded hover:bg-slate-200"
             }
             type="button"
           >
@@ -178,8 +286,8 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
             }}
             className={
               editor.isActive("link")
-                ? "p-1.5 rounded bg-white/20"
-                : "p-1.5 rounded hover:bg-white/10"
+                ? "p-1.5 rounded bg-slate-200"
+                : "p-1.5 rounded hover:bg-slate-200"
             }
             type="button"
           >
@@ -187,6 +295,161 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
           </button>
         </div>
         <EditorContent editor={editor} />
+      </div>
+    );
+  },
+  MonthYearRangeInput = ({ value, onChange }) => {
+    const MONTHS = [
+      "Jan", "Feb", "Mar", "Apr", "May", "Jun", 
+      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ];
+    const currentYear = new Date().getFullYear();
+    const YEARS = Array.from({ length: 45 }, (_, i) => String(currentYear - i + 5));
+
+    const parts = (value || "").split(" - ");
+    const startPart = (parts[0] || "").trim();
+    const endPart = (parts[1] || "").trim();
+
+    const startYearMatch = startPart.match(/\d{4}/);
+    const initialStartYear = startYearMatch ? startYearMatch[0] : "";
+    const startMonthMatch = startPart.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/i);
+    const initialStartMonth = startMonthMatch ? (startMonthMatch[0].charAt(0).toUpperCase() + startMonthMatch[0].slice(1).toLowerCase()) : "";
+
+    const initialIsPresent = endPart.toLowerCase() === "present";
+    const endYearMatch = !initialIsPresent ? endPart.match(/\d{4}/) : null;
+    const initialEndYear = endYearMatch ? endYearMatch[0] : "";
+    const endMonthMatch = !initialIsPresent ? endPart.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/i) : null;
+    const initialEndMonth = endMonthMatch ? (endMonthMatch[0].charAt(0).toUpperCase() + endMonthMatch[0].slice(1).toLowerCase()) : "";
+
+    const [startMonth, setStartMonth] = useState(initialStartMonth);
+    const [startYear, setStartYear] = useState(initialStartYear);
+    const [endMonth, setEndMonth] = useState(initialEndMonth);
+    const [endYear, setEndYear] = useState(initialEndYear);
+    const [isPresent, setIsPresent] = useState(initialIsPresent);
+
+    useEffect(() => {
+      const p = (value || "").split(" - ");
+      const sP = (p[0] || "").trim();
+      const eP = (p[1] || "").trim();
+
+      const sY = sP.match(/\d{4}/);
+      setStartYear(sY ? sY[0] : "");
+
+      const sM = sP.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/i);
+      setStartMonth(sM ? sM[0].charAt(0).toUpperCase() + sM[0].slice(1).toLowerCase() : "");
+
+      const pres = eP.toLowerCase() === "present";
+      setIsPresent(pres);
+
+      if (!pres) {
+        const eY = eP.match(/\d{4}/);
+        setEndYear(eY ? eY[0] : "");
+        const eM = eP.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/i);
+        setEndMonth(eM ? eM[0].charAt(0).toUpperCase() + eM[0].slice(1).toLowerCase() : "");
+      }
+    }, [value]);
+
+    const updateRange = (sM, sY, pres, eM, eY) => {
+      let startStr = sY ? (sM ? `${sM} ${sY}` : sY) : "";
+      let endStr = pres ? "Present" : eY ? (eM ? `${eM} ${eY}` : eY) : "";
+      
+      let combined = "";
+      if (startStr && endStr) combined = `${startStr} - ${endStr}`;
+      else if (startStr) combined = startStr;
+      else if (endStr) combined = endStr;
+      
+      onChange(combined);
+    };
+
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "4px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <span style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", minWidth: "45px" }}>Start:</span>
+          <SelectInput
+            value={startMonth}
+            onChange={(e) => {
+              const val = e.target.value;
+              setStartMonth(val);
+              updateRange(val, startYear, isPresent, endMonth, endYear);
+            }}
+            style={{ flex: 1 }}
+          >
+            <option value="">Month</option>
+            {MONTHS.map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </SelectInput>
+
+          <SelectInput
+            value={startYear}
+            onChange={(e) => {
+              const val = e.target.value;
+              setStartYear(val);
+              updateRange(startMonth, val, isPresent, endMonth, endYear);
+            }}
+            style={{ flex: 1 }}
+          >
+            <option value="">Year</option>
+            {YEARS.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </SelectInput>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <span style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", minWidth: "45px" }}>End:</span>
+          {!isPresent ? (
+            <>
+              <SelectInput
+                value={endMonth}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEndMonth(val);
+                  updateRange(startMonth, startYear, false, val, endYear);
+                }}
+                style={{ flex: 1 }}
+              >
+                <option value="">Month</option>
+                {MONTHS.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </SelectInput>
+
+              <SelectInput
+                value={endYear}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEndYear(val);
+                  updateRange(startMonth, startYear, false, endMonth, val);
+                }}
+                style={{ flex: 1 }}
+              >
+                <option value="">Year</option>
+                {YEARS.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </SelectInput>
+            </>
+          ) : (
+            <div style={{ flex: 2, height: "42px", display: "flex", alignItems: "center", padding: "0 14px", background: "#ecfdf5", borderRadius: "8px", border: "1px solid #a7f3d0", fontSize: "13px", fontWeight: "700", color: "#059669" }}>
+              <span>Present (Current)</span>
+            </div>
+          )}
+
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: "700", color: "#334155", cursor: "pointer", whiteSpace: "nowrap", userSelect: "none" }}>
+            <input
+              type="checkbox"
+              checked={isPresent}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setIsPresent(checked);
+                updateRange(startMonth, startYear, checked, endMonth, endYear);
+              }}
+              style={{ width: "16px", height: "16px", accentColor: "#059669", cursor: "pointer" }}
+            />
+            Present
+          </label>
+        </div>
       </div>
     );
   },
@@ -219,14 +482,22 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
             removeTag(tags[tags.length - 1]));
       };
     return (
-      <div
-        className="relative"
-        style={{
-          marginTop: "4px",
-        }}
-      >
+      <div style={{ marginTop: "6px" }}>
         <div
-          className="min-h-[52px] flex flex-wrap gap-1.5 items-center p-2.5 rounded-lg border border-white/20 bg-white/5 cursor-text focus-within:border-indigo-500/60 transition-colors"
+          style={{
+            minHeight: "56px",
+            display: "flex",
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: "8px",
+            alignItems: "center",
+            padding: "12px 16px",
+            background: "#ffffff",
+            border: "1px solid #cbd5e1",
+            borderRadius: "12px",
+            boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+            cursor: "text"
+          }}
           onClick={() => {
             var b;
             return (b = inputRef.current) == null ? void 0 : b.focus();
@@ -234,18 +505,48 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
         >
           {tags.map((b) => (
             <span
-              className="inline-flex items-center gap-1 bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 text-xs font-medium px-2.5 py-1 rounded-full"
               key={b}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                background: "linear-gradient(135deg, #ecfdf5 0%, #eff6ff 100%)",
+                color: "#047857",
+                border: "1px solid #a7f3d0",
+                padding: "6px 14px",
+                borderRadius: "20px",
+                fontSize: "13px",
+                fontWeight: "700",
+                boxShadow: "0 2px 4px rgba(5,150,105,0.08)",
+                transition: "all 0.15s ease-in-out",
+                cursor: "default"
+              }}
             >
-              {b}
+              <span>{b}</span>
               <button
                 type="button"
                 onClick={(E) => {
                   (E.stopPropagation(), removeTag(b));
                 }}
-                className="hover:text-rose-400 transition-colors ml-0.5"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: "18px",
+                  height: "18px",
+                  borderRadius: "50%",
+                  background: "#fef2f2",
+                  color: "#ef4444",
+                  border: "1px solid #fecaca",
+                  cursor: "pointer",
+                  fontSize: "12px",
+                  fontWeight: "800",
+                  lineHeight: "1",
+                  padding: "0"
+                }}
+                title="Remove skill"
               >
-                <IconX size={10} strokeWidth={3} />
+                ×
               </button>
             </span>
           ))}
@@ -258,17 +559,27 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
             onBlur={() => setTimeout(() => setFocused(!1), 150)}
             placeholder={
               tags.length === 0
-                ? "Type a skill and press Enter or comma…"
-                : "Add more…"
+                ? "Type a skill (e.g. React JS, Python, SQL) and press Enter or comma..."
+                : "Add more skills..."
             }
-            className="flex-1 min-w-[120px] bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
+            style={{
+              border: "none",
+              outline: "none",
+              background: "transparent",
+              color: "#0f172a",
+              fontSize: "13px",
+              fontWeight: "600",
+              minWidth: "160px",
+              flex: "1",
+              padding: "4px"
+            }}
           />
         </div>
       </div>
     );
   },
   FieldLabel = ({ children: n }) => (
-    <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1 block">
+    <label style={{ display: "block", fontSize: "12px", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", color: "#475569", marginBottom: "6px" }}>
       {n}
     </label>
   ),
@@ -276,18 +587,40 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
     <input
       {...n}
       style={{
-        background: "rgba(15,23,42,0.4)",
+        display: "block",
+        width: "100%",
+        height: "42px",
+        borderRadius: "8px",
+        border: "1px solid #cbd5e1",
+        background: "#ffffff",
+        padding: "8px 14px",
+        fontSize: "14px",
+        color: "#0f172a",
+        outline: "none",
+        boxShadow: "0 1px 2px rgba(0,0,0,0.02)",
+        boxSizing: "border-box",
+        ...(n.style || {})
       }}
-      className="flex h-10 w-full rounded-md border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
     />
   ),
   SelectInput = ({ children: n, ...e }) => (
     <select
       {...e}
       style={{
-        background: "rgba(15,23,42,0.4)",
+        display: "block",
+        width: "100%",
+        height: "42px",
+        borderRadius: "8px",
+        border: "1px solid #cbd5e1",
+        background: "#ffffff",
+        padding: "8px 14px",
+        fontSize: "14px",
+        color: "#0f172a",
+        outline: "none",
+        boxShadow: "0 1px 2px rgba(0,0,0,0.02)",
+        boxSizing: "border-box",
+        ...(e.style || {})
       }}
-      className="flex h-10 w-full rounded-md border border-white/10 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500/60 transition-colors"
     >
       {n}
     </select>
@@ -376,6 +709,115 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
       </div>
     </div>
   ),
+  // A single "not set / option / option / ..." select -- "Not set" is
+  // always the true empty value (stored as ""), never a real answer, so a
+  // field the candidate hasn't touched yet reads as genuinely unanswered
+  // rather than silently defaulting to whatever option happens to be first.
+  DefaultChoiceField = ({ label: label, value: value, onChange: onChange, options: options }) => (
+    <div>
+      <FieldLabel>{label}</FieldLabel>
+      <SelectInput value={value || ""} onChange={(t) => onChange(t.target.value)}>
+        <option value="">{"Not set"}</option>
+        {options.map((opt) => (
+          <option key={opt} value={opt}>{opt}</option>
+        ))}
+      </SelectInput>
+    </div>
+  ),
+  ApplicationDefaultsSection = ({ data: data, onChange: onFieldChange }) => (
+    <div className="space-y-6">
+      <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: "8px", padding: "12px 16px", fontSize: "13px", color: "#1e40af" }}>
+        {"Answered here, filled automatically on every application -- these are never guessed. Leave anything \"Not set\" and it stays blank on real applications rather than being answered for you."}
+      </div>
+
+      <div>
+        <div style={{ fontSize: "12px", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", color: "#475569", marginBottom: "10px" }}>
+          {"Work Authorization"}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <FieldLabel>{"Country"}</FieldLabel>
+            <TextInput
+              value={data.workAuthorization.country || ""}
+              onChange={(t) => onFieldChange("workAuthorization.country", t.target.value)}
+            />
+          </div>
+          <DefaultChoiceField
+            label="Authorization Basis"
+            value={data.workAuthorization.authorizationBasis}
+            onChange={(v) => onFieldChange("workAuthorization.authorizationBasis", v)}
+            options={WORK_AUTH_BASIS_OPTIONS}
+          />
+          <div>
+            <FieldLabel>{"Visa / Permit Type (if applicable)"}</FieldLabel>
+            <TextInput
+              value={data.workAuthorization.visaType || ""}
+              placeholder="e.g. OPT, H-1B, CPT"
+              onChange={(t) => onFieldChange("workAuthorization.visaType", t.target.value)}
+            />
+          </div>
+          <DefaultChoiceField
+            label="Are you legally authorized to work in this country?"
+            value={data.workAuthorization.authorizedToWork}
+            onChange={(v) => onFieldChange("workAuthorization.authorizedToWork", v)}
+            options={YES_NO_OPTIONS}
+          />
+          <DefaultChoiceField
+            label="Will you now or in the future require visa sponsorship?"
+            value={data.workAuthorization.needsSponsorship}
+            onChange={(v) => onFieldChange("workAuthorization.needsSponsorship", v)}
+            options={SPONSORSHIP_OPTIONS}
+          />
+          <div>
+            <FieldLabel>{"Citizenship"}</FieldLabel>
+            <TextInput
+              value={data.citizenship || ""}
+              onChange={(t) => onFieldChange("citizenship", t.target.value)}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div style={{ fontSize: "12px", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", color: "#475569", marginBottom: "10px" }}>
+          {"Work Preferences"}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <DefaultChoiceField label="OK with in-person / on-site work?" value={data.workPreferences.inPersonOk} onChange={(v) => onFieldChange("workPreferences.inPersonOk", v)} options={YES_NO_OPTIONS} />
+          <DefaultChoiceField label="Willing to relocate?" value={data.workPreferences.canRelocate} onChange={(v) => onFieldChange("workPreferences.canRelocate", v)} options={YES_NO_OPTIONS} />
+          <DefaultChoiceField label="Able to start immediately?" value={data.workPreferences.startImmediately} onChange={(v) => onFieldChange("workPreferences.startImmediately", v)} options={YES_NO_OPTIONS} />
+          <DefaultChoiceField label="Have reliable transportation?" value={data.workPreferences.hasTransport} onChange={(v) => onFieldChange("workPreferences.hasTransport", v)} options={YES_NO_OPTIONS} />
+          <DefaultChoiceField label="Need workplace accommodations?" value={data.workPreferences.needsAccommodations} onChange={(v) => onFieldChange("workPreferences.needsAccommodations", v)} options={YES_NO_OPTIONS} />
+        </div>
+      </div>
+
+      <div>
+        <div style={{ fontSize: "12px", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", color: "#475569", marginBottom: "10px" }}>
+          {"Background"}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <DefaultChoiceField label="Prior employee of this company?" value={data.background.priorEmployee} onChange={(v) => onFieldChange("background.priorEmployee", v)} options={YES_NO_OPTIONS} />
+          <DefaultChoiceField label="Hold an active government security clearance?" value={data.background.govClearance} onChange={(v) => onFieldChange("background.govClearance", v)} options={YES_NO_OPTIONS} />
+          <DefaultChoiceField label="Have government agency ties/relationships?" value={data.background.govTies} onChange={(v) => onFieldChange("background.govTies", v)} options={YES_NO_OPTIONS} />
+        </div>
+      </div>
+
+      <div>
+        <div style={{ fontSize: "12px", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", color: "#475569", marginBottom: "10px" }}>
+          {"Voluntary Self-Identification"}
+        </div>
+        <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "10px" }}>
+          {"Entirely optional. \"Not set\" leaves this blank on every application, exactly as if you'd never answered it here."}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <DefaultChoiceField label="Gender" value={data.voluntarySelfId.gender} onChange={(v) => onFieldChange("voluntarySelfId.gender", v)} options={GENDER_OPTIONS} />
+          <DefaultChoiceField label="Race / Ethnicity" value={data.voluntarySelfId.race} onChange={(v) => onFieldChange("voluntarySelfId.race", v)} options={RACE_OPTIONS} />
+          <DefaultChoiceField label="Veteran Status" value={data.voluntarySelfId.veteranStatus} onChange={(v) => onFieldChange("voluntarySelfId.veteranStatus", v)} options={VETERAN_STATUS_OPTIONS} />
+          <DefaultChoiceField label="Disability Status" value={data.voluntarySelfId.disabilityStatus} onChange={(v) => onFieldChange("voluntarySelfId.disabilityStatus", v)} options={DISABILITY_STATUS_OPTIONS} />
+        </div>
+      </div>
+    </div>
+  ),
   SummarySection = ({ value: value, onChange: onChange, onEnhance: onEnhance }) => (
     <div className="space-y-4">
       <div>
@@ -413,7 +855,7 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
     <div className="space-y-4">
       {(data || []).map((c, h) => (
         <div
-          className="p-4 border border-white/10 bg-white/[0.02] rounded-lg relative space-y-3"
+          className="p-4 border border-slate-200 bg-slate-50 rounded-lg relative space-y-3"
           key={c.id}
         >
           <button
@@ -452,6 +894,28 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
                     placeholder={g.placeholder}
                   />
                 </div>
+              ) : d.type === "month_year_range" ? (
+                <div className={p} key={d.key}>
+                  <FieldLabel>{d.label}</FieldLabel>
+                  <MonthYearRangeInput
+                    value={c[d.key] || ""}
+                    onChange={(b) => onChange(sectionKey, h, d.key, b)}
+                  />
+                </div>
+              ) : d.type === "select" ? (
+                <div className={p} key={d.key}>
+                  <FieldLabel>{d.label}</FieldLabel>
+                  <SelectInput
+                    value={c[d.key] || (d.options ? d.options[0] : "")}
+                    onChange={(b) => onChange(sectionKey, h, d.key, b.target.value)}
+                  >
+                    {(d.options || []).map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </SelectInput>
+                </div>
               ) : d.type === "skill_tags" ? (
                 <div className={p} key={d.key}>
                   <FieldLabel>{d.label}</FieldLabel>
@@ -473,7 +937,7 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
       <button
         type="button"
         onClick={() => onAdd(sectionKey, addPayload)}
-        className="flex items-center justify-center gap-2 w-full py-2.5 border border-dashed border-white/20 rounded-lg text-sm text-zinc-400 hover:text-white hover:border-white/40 bg-white/[0.01] hover:bg-white/[0.03] transition-colors"
+        className="flex items-center justify-center gap-2 w-full py-2.5 border border-dashed border-slate-300 rounded-lg text-sm text-slate-500 hover:text-slate-900 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 transition-colors"
       >
         <IconPlus size={16} />
         {" Add Entry"}
@@ -489,7 +953,7 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
     <div className="space-y-4">
       {(data || []).map((i, s) => (
         <div
-          className="flex items-center gap-3 p-3 border border-white/10 bg-white/[0.02] rounded-lg relative"
+          className="flex items-center gap-3 p-3 border border-slate-200 bg-slate-50 rounded-lg relative"
           key={i.id}
         >
           <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -536,7 +1000,7 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
             proficiency: "Conversational",
           })
         }
-        className="flex items-center justify-center gap-2 w-full py-2.5 border border-dashed border-white/20 rounded-lg text-sm text-zinc-400 hover:text-white hover:border-white/40 bg-white/[0.01] hover:bg-white/[0.03] transition-colors"
+        className="flex items-center justify-center gap-2 w-full py-2.5 border border-dashed border-slate-300 rounded-lg text-sm text-slate-500 hover:text-slate-900 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 transition-colors"
       >
         <IconPlus size={16} />
         {" Add Language"}
@@ -558,6 +1022,22 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
         github: ((p7 = state.personal) == null ? void 0 : p7.github) || "",
         website: ((p8 = state.personal) == null ? void 0 : p8.website) || "",
         linkDisplayFormat: state.personal?.linkDisplayFormat || "clean",
+        // Structured address (onboarding wizard Step 1) -- additive, `location`
+        // above stays the single human-readable string every existing
+        // consumer (resume rendering, content.js autofill) already reads.
+        // Named `addressDetails` (not `address`) deliberately: the resume
+        // parser's normalized output already uses `personal.address` as a
+        // plain duplicate-of-location string (backend/ai_engine.py), so
+        // reusing that key for this new object would collide the moment a
+        // fresh parse response gets fed through here.
+        addressDetails: {
+          street: state.personal?.addressDetails?.street || "",
+          city: state.personal?.addressDetails?.city || "",
+          zip: state.personal?.addressDetails?.zip || "",
+          county: state.personal?.addressDetails?.county || "",
+          country: state.personal?.addressDetails?.country || "",
+          state: state.personal?.addressDetails?.state || "",
+        },
       },
       summary: state.summary || "",
       skills: (state.skills || []).flatMap((d) =>
@@ -610,6 +1090,23 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
         degree: d.degree || "",
         dates: d.graduationYear || "",
       })),
+      certifications: (state.certifications || []).map((d) => ({
+        name: d.title || d.name || "",
+        authority: d.authority || d.issuer || "",
+        dates: d.date || d.dates || "",
+        url: d.url || "",
+      })),
+      publications: (state.publications || []).map((d) => ({
+        name: d.title || d.name || "",
+        publisher: d.publisher || "",
+        dates: d.date || d.dates || "",
+        url: d.url || "",
+      })),
+      languages: (state.languages || []).map((d) => ({
+        language: d.language || "",
+        proficiency: d.proficiency || "Conversational",
+      })),
+      applicationDefaults: mergeApplicationDefaults(state.applicationDefaults),
     };
   },
   resumeDataToProfileEditorState = (resumeData) => {
@@ -634,6 +1131,14 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
             website:
               ((p8 = resumeData.personal) == null ? void 0 : p8.website) || resumeData.website || "",
             linkDisplayFormat: resumeData.personal?.linkDisplayFormat || resumeData.linkDisplayFormat || "clean",
+            addressDetails: {
+              street: resumeData.personal?.addressDetails?.street || "",
+              city: resumeData.personal?.addressDetails?.city || "",
+              zip: resumeData.personal?.addressDetails?.zip || "",
+              county: resumeData.personal?.addressDetails?.county || "",
+              country: resumeData.personal?.addressDetails?.country || "",
+              state: resumeData.personal?.addressDetails?.state || "",
+            },
           },
           summary: resumeData.summary || "",
           experience: (resumeData.work_history || []).map((d, p) => ({
@@ -668,11 +1173,28 @@ const LANGUAGE_PROFICIENCY_LEVELS = [
               ? `<p>${d.achievements.join("</p><p>")}</p>`
               : "",
           })),
-          publications: [],
-          certifications: [],
-          languages: [],
+          certifications: (resumeData.certifications || []).map((d) => ({
+            id: d.id || `cert-${Date.now()}-${Math.random()}`,
+            title: d.name || d.title || "",
+            authority: d.authority || d.issuer || "",
+            date: d.dates || d.date || "",
+            url: d.url || "",
+          })),
+          publications: (resumeData.publications || []).map((d) => ({
+            id: d.id || `pub-${Date.now()}-${Math.random()}`,
+            title: d.name || d.title || "",
+            publisher: d.publisher || "",
+            date: d.dates || d.date || "",
+            url: d.url || "",
+          })),
+          languages: (resumeData.languages || []).map((d) => ({
+            id: d.id || `lang-${Date.now()}-${Math.random()}`,
+            language: d.language || "",
+            proficiency: d.proficiency || "Conversational",
+          })),
           volunteer: [],
           awards: [],
+          applicationDefaults: mergeApplicationDefaults(resumeData.applicationDefaults),
         }
       : null;
   };
@@ -707,6 +1229,21 @@ function ProfileEditor({ profile: profile, onProfileUpdate: onProfileUpdate, onE
         summary: E,
       };
       commitChange(S);
+    },
+    // Supports one level of nesting ("workAuthorization.authorizedToWork")
+    // since applicationDefaults groups related fields into sub-objects --
+    // "citizenship" is the one flat (ungrouped) field, handled as a
+    // single-segment path.
+    updateApplicationDefaultsField = (path, value) => {
+      const parts = path.split(".");
+      const nextDefaults =
+        parts.length === 1
+          ? { ...formData.applicationDefaults, [parts[0]]: value }
+          : {
+              ...formData.applicationDefaults,
+              [parts[0]]: { ...formData.applicationDefaults[parts[0]], [parts[1]]: value },
+            };
+      commitChange({ ...formData, applicationDefaults: nextDefaults });
     },
     updateListItemField = (E, S, w, k) => {
       const N = [...(formData[E] || [])];
@@ -743,11 +1280,14 @@ function ProfileEditor({ profile: profile, onProfileUpdate: onProfileUpdate, onE
 
     const DEFAULT_SECTIONS = [
       { id: "personal", name: "Personal", icon: <IconUser size={15} /> },
+      { id: "applicationDefaults", name: "Application Defaults", icon: <IconAward size={15} /> },
       { id: "summary", name: "Summary", icon: <IconFileText size={15} /> },
       { id: "experience", name: "Experience", icon: <IconBriefcase size={15} /> },
       { id: "education", name: "Education", icon: <IconGraduationCap size={15} /> },
       { id: "skills", name: "Skills", icon: <IconAward size={15} /> },
       { id: "projects", name: "Projects", icon: <IconFolderGit2 size={15} /> },
+      { id: "certifications", name: "Certifications", icon: <IconAward size={15} /> },
+      { id: "publications", name: "Publications", icon: <IconBookOpen size={15} /> },
       { id: "languages", name: "Languages", icon: <IconGlobe size={15} /> },
     ];
     const [sections, setSections] = useState(DEFAULT_SECTIONS);
@@ -798,62 +1338,48 @@ function ProfileEditor({ profile: profile, onProfileUpdate: onProfileUpdate, onE
     <div className="flex flex-col gap-4 min-h-0 w-full">
       {/* Horizontal Top Section Navigation Bar */}
       <div className="glass-panel p-3">
-        <div className="flex justify-between items-center mb-2 px-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-            {"CONTENT SECTIONS (Reorder with ◀ ▶)"}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
+          <div style={{ fontSize: "12px", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", color: "#475569" }}>
+            {"RESUME CONTENT SECTIONS"}
           </div>
           <button
             type="button"
             onClick={handleAddCustomSection}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold text-purple-300 border border-purple-500/30 hover:bg-purple-500/10 transition-colors"
+            style={{ background: "#f5f3ff", color: "#7c3aed", border: "1px solid #ddd6fe", padding: "8px 14px", borderRadius: "8px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px" }}
           >
-            <IconPlus size={13} />
+            <IconPlus size={14} />
             <span>{"+ Add Custom Section"}</span>
           </button>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {sections.map((w, sIdx) => {
+
+        <div style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: "10px", alignItems: "center", marginBottom: "28px", background: "#ffffff", padding: "14px 18px", borderRadius: "12px", border: "1px solid #cbd5e1", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
+          {sections.map((w) => {
             const k = activeSection === w.id;
             return (
-              <div key={w.id} className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveSection(w.id)}
-                  style={{
-                    background: k
-                      ? "linear-gradient(135deg, #a855f7 0%, #7c3aed 100%)"
-                      : "rgba(255,255,255,0.03)",
-                    borderColor: k
-                      ? "#c084fc"
-                      : "rgba(255,255,255,0.08)",
-                    boxShadow: k ? "0 4px 14px rgba(168, 85, 247, 0.3)" : "none"
-                  }}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold text-white border hover:bg-white/[0.08] transition-all whitespace-nowrap"
-                >
-                  {w.icon}
-                  <span>{w.name}</span>
-                </button>
-                <div className="flex flex-col opacity-60 hover:opacity-100 transition-opacity">
-                  <button
-                    type="button"
-                    disabled={sIdx === 0}
-                    onClick={() => moveSection(sIdx, -1)}
-                    className="text-[10px] text-zinc-400 hover:text-white px-1 py-0 disabled:opacity-20"
-                    title="Move Left"
-                  >
-                    {"◀"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={sIdx === sections.length - 1}
-                    onClick={() => moveSection(sIdx, 1)}
-                    className="text-[10px] text-zinc-400 hover:text-white px-1 py-0 disabled:opacity-20"
-                    title="Move Right"
-                  >
-                    {"▶"}
-                  </button>
-                </div>
-              </div>
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => setActiveSection(w.id)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  padding: "10px 18px",
+                  borderRadius: "8px",
+                  fontSize: "13px",
+                  fontWeight: k ? "800" : "600",
+                  background: k ? "#ecfdf5" : "#ffffff",
+                  color: k ? "#059669" : "#475569",
+                  border: k ? "1px solid #a7f3d0" : "1px solid #cbd5e1",
+                  boxShadow: k ? "0 2px 5px rgba(16, 185, 129, 0.15)" : "none",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  transition: "all 0.15s ease-in-out"
+                }}
+              >
+                {w.icon}
+                <span>{w.name}</span>
+              </button>
             );
           })}
         </div>
@@ -863,6 +1389,12 @@ function ProfileEditor({ profile: profile, onProfileUpdate: onProfileUpdate, onE
           <PersonalInfoSection
             data={formData.personal}
             onChange={updatePersonalField}
+          />
+        )}
+        {activeSection === "applicationDefaults" && (
+          <ApplicationDefaultsSection
+            data={formData.applicationDefaults}
+            onChange={updateApplicationDefaultsField}
           />
         )}
         {activeSection === "summary" && (
@@ -893,7 +1425,9 @@ function ProfileEditor({ profile: profile, onProfileUpdate: onProfileUpdate, onE
               },
               {
                 key: "dates",
-                label: "Dates",
+                label: "Dates / Period",
+                type: "month_year_range",
+                colSpan: 2,
               },
               {
                 key: "description",
@@ -928,7 +1462,9 @@ function ProfileEditor({ profile: profile, onProfileUpdate: onProfileUpdate, onE
               },
               {
                 key: "graduationYear",
-                label: "Graduation Year / Dates",
+                label: "Dates / Graduation Period",
+                type: "month_year_range",
+                colSpan: 2,
               },
             ]}
           />
@@ -978,7 +1514,9 @@ function ProfileEditor({ profile: profile, onProfileUpdate: onProfileUpdate, onE
               },
               {
                 key: "date",
-                label: "Date / Duration",
+                label: "Project Dates / Duration",
+                type: "month_year_range",
+                colSpan: 2,
               },
               {
                 key: "description",
@@ -989,12 +1527,110 @@ function ProfileEditor({ profile: profile, onProfileUpdate: onProfileUpdate, onE
             ]}
           />
         )}
-        {activeSection === "languages" && (
-          <LanguagesSection
-            data={formData.languages}
+        {activeSection === "certifications" && (
+          <DynamicListSection
+            sectionKey="certifications"
+            data={formData.certifications || []}
             onChange={updateListItemField}
             onAdd={addListItem}
             onRemove={removeListItem}
+            onEnhance={onEnhanceSection}
+            addPayload={{
+              title: "",
+              authority: "",
+              date: "",
+              url: "",
+            }}
+            fields={[
+              {
+                key: "title",
+                label: "Certification Name",
+              },
+              {
+                key: "authority",
+                label: "Issuing Organization",
+              },
+              {
+                key: "date",
+                label: "Date Obtained",
+                type: "month_year_range",
+                colSpan: 2,
+              },
+              {
+                key: "url",
+                label: "Credential Link / URL (optional)",
+                colSpan: 2,
+              },
+            ]}
+          />
+        )}
+        {activeSection === "publications" && (
+          <DynamicListSection
+            sectionKey="publications"
+            data={formData.publications || []}
+            onChange={updateListItemField}
+            onAdd={addListItem}
+            onRemove={removeListItem}
+            onEnhance={onEnhanceSection}
+            addPayload={{
+              title: "",
+              publisher: "",
+              date: "",
+              url: "",
+            }}
+            fields={[
+              {
+                key: "title",
+                label: "Publication Title",
+              },
+              {
+                key: "publisher",
+                label: "Publisher / Journal / Conference",
+              },
+              {
+                key: "date",
+                label: "Publication Date",
+                type: "month_year_range",
+                colSpan: 2,
+              },
+              {
+                key: "url",
+                label: "Publication Link / URL (optional)",
+                colSpan: 2,
+              },
+            ]}
+          />
+        )}
+        {activeSection === "languages" && (
+          <DynamicListSection
+            sectionKey="languages"
+            data={formData.languages || []}
+            onChange={updateListItemField}
+            onAdd={addListItem}
+            onRemove={removeListItem}
+            addPayload={{
+              language: "",
+              proficiency: "Conversational",
+            }}
+            fields={[
+              {
+                key: "language",
+                label: "Language",
+                placeholder: "e.g. English, Spanish, French",
+              },
+              {
+                key: "proficiency",
+                label: "Proficiency Level",
+                type: "select",
+                options: [
+                  "Native / Bilingual",
+                  "Full Professional",
+                  "Professional Working",
+                  "Conversational",
+                  "Elementary"
+                ],
+              },
+            ]}
           />
         )}
         {activeSection.startsWith("custom_") && (

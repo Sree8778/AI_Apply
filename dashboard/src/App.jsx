@@ -1,3 +1,4 @@
+import Workspace from './Workspace';
 /**
  * App.jsx — RECOVERED from the live production bundle at https://ai-apply-dashboard.web.app
  * (dashboard/index-<hash>.js, ~1.4MB minified, no source map available).
@@ -26,6 +27,7 @@ import {
   Award as IconAward,
   BookOpen as IconBookOpen,
   Check as IconCheck,
+  ChevronDown as IconChevronDown,
   Copy as IconCopy,
   Download as IconDownload,
   ExternalLink as IconExternalLink,
@@ -36,6 +38,7 @@ import {
   LogOut as IconLogOut,
   MessageSquare as IconMessageSquare,
   Mic as IconMic,
+  PanelLeft as IconPanelLeft,
   Moon as IconMoon,
   Plus as IconPlus,
   Search as IconSearch,
@@ -47,6 +50,7 @@ import {
   Trash2 as IconTrash2,
   User as IconUser,
   UserCheck as IconUserCheck,
+  Mail as IconMail,
   Zap as IconZap,
 } from "lucide-react";
 import {
@@ -56,16 +60,81 @@ import {
   signOutUser,
 } from "./firebase.js";
 import AuthPage from "./components/AuthPage.jsx";
-import ProfileEditor from "./components/ProfileEditor.jsx";
+import ProfileEditor, { computeProfileCompleteness } from "./components/ProfileEditor.jsx";
+import ResumeBuilder from "./components/ResumeBuilder.jsx";
 import RecruiterWorkspace from "./components/RecruiterWorkspace.jsx";
 import EnhancementModal from "./components/EnhancementModal.jsx";
+import CompleteProfileModal from "./components/CompleteProfileModal.jsx";
+import TrackerInbox from "./components/TrackerInbox.jsx";
+import ApplicationReviewPage from "./components/ApplicationReviewPage.jsx";
+import AssistantPanel from "./components/AssistantPanel.jsx";
+import OnboardingWizard from "./components/OnboardingWizard.jsx";
+import LiveApplyPage from "./components/LiveApplyPage.jsx";
 const API_BASE_URL =
-    typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") ? "http://localhost:5005" : "https://ai-apply-backend-414523842687.us-central1.run.app",
+    typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") ? "http://localhost:5005" : "https://ai-apply-backend-6qcy7wtvma-uc.a.run.app",
   formatUrl = (url) => {
     if (!url) return "";
     const trimmed = url.trim();
     return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   };
+
+// Shared by both "paste a job URL" entry points (the Auto-Apply Feed's
+// manual-link bar and the Tailoring Workspace's "Add URL to Queue" button) --
+// guesses the ATS from the URL and derives a title/company from its path so
+// pasting a link produces a real, actionable autoApplyQueue item either way.
+function buildQueueItemFromUrl(url) {
+  const valLower = url.toLowerCase();
+  let ats = "Custom ATS";
+  if (valLower.includes("greenhouse")) ats = "Greenhouse";
+  else if (valLower.includes("lever")) ats = "Lever";
+  else if (valLower.includes("workday")) ats = "Workday";
+  else if (valLower.includes("workable")) ats = "Workable";
+  else if (valLower.includes("indeed")) ats = "Indeed";
+
+  let derivedTitle = "Target Position";
+  let derivedCompany = "Target Employer";
+  try {
+    const parsed = new URL(url);
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (parts.length > 0) {
+      derivedCompany = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
+      derivedTitle = parts[parts.length - 1].replace(/[-_]/g, " ");
+      derivedTitle = derivedTitle.charAt(0).toUpperCase() + derivedTitle.slice(1);
+    }
+  } catch (e) {}
+
+  return {
+    id: `app-${Date.now()}`,
+    jobTitle: derivedTitle.length > 40 ? derivedTitle.slice(0, 40) + "..." : derivedTitle,
+    company: derivedCompany,
+    ats,
+    score: 92,
+    status: "Ready",
+    url,
+  };
+}
+
+// Groups flat job-search results (jobResults, from /api/search-jobs) by
+// normalized company+title so the same role scraped at multiple locations
+// renders as one card with an expandable location list, matching the "N
+// openings" pattern real multi-location ATS postings use -- rather than N
+// separate, visually-identical flat cards. Conservative on purpose: only
+// exact (lowercased, whitespace-collapsed) company+title matches group
+// together, so unrelated postings never get merged.
+function groupJobResults(jobs) {
+  const order = [];
+  const byKey = {};
+  (jobs || []).forEach((job) => {
+    const key = `${(job.company || "").trim().toLowerCase()}::${(job.title || "").trim().toLowerCase()}`;
+    if (!byKey[key]) {
+      byKey[key] = { key, primary: job, postings: [job] };
+      order.push(key);
+    } else {
+      byKey[key].postings.push(job);
+    }
+  });
+  return order.map((key) => byKey[key]);
+}
 function LandingPageDemoWidget() {
   const [typedText, setTypedText] = useState(""),
     fullText = `Dear Hiring Manager,
@@ -703,7 +772,43 @@ ${latexSections.join("\n\n")}
 \\end{document}`;
 }
 
+// The app's own Firebase project (ai-apply-pro) -- baked in so cloud sync
+// (profiles, applications, tracker inbox) works for every user out of the
+// box. Firebase web config values are not secrets (they're scoped by
+// Firestore security rules, not by hiding this object), so shipping them in
+// the client bundle is the standard/intended pattern -- no user should ever
+// need to find or paste their own Firebase project config.
+const DEFAULT_FIREBASE_CONFIG = JSON.stringify({
+  apiKey: "AIzaSyCynjC-EXbWu7IkY-l4g28PiBTOcOfY0E0",
+  authDomain: "ai-apply-pro.firebaseapp.com",
+  projectId: "ai-apply-pro",
+  storageBucket: "ai-apply-pro.firebasestorage.app",
+  messagingSenderId: "519819982595",
+  appId: "1:519819982595:web:15781569b4b4c2515bdb36",
+});
+
 function App() {
+  if (window.location.pathname === '/workspace') {
+    // This branch returns before any hooks run, so it can't read the
+    // profiles/activeProfileId state below -- read the same localStorage
+    // keys directly instead, matching how that state initializes them.
+    let realProfiles = null;
+    try {
+      const raw = localStorage.getItem("ai_apply_profiles");
+      if (raw) realProfiles = JSON.parse(raw);
+    } catch {}
+    const activeId = localStorage.getItem("ai_apply_active_profile_id") || "default";
+    const resolvedProfile =
+      (Array.isArray(realProfiles) &&
+        (realProfiles.find((p) => p.id === activeId) || realProfiles[0])) ||
+      null;
+    return (
+      <Workspace
+        activeProfile={resolvedProfile}
+        apiKey={localStorage.getItem("ai_apply_api_key") || ""}
+      />
+    );
+  }
   var Y, Z, xe, Je, Qt, _t, zt, Pr, Si, Wr, Yr, Qs, La;
 
   // Multi-Page URL Route Map
@@ -714,6 +819,7 @@ function App() {
     "/profile": { view: "dashboard", activeTab: "profile", title: "Personal Profile Editor | CareerCraft" },
     "/tailor": { view: "dashboard", activeTab: "tailoring-workspace", title: "Resume Tailoring Studio | CareerCraft" },
     "/recruiter": { view: "dashboard", activeTab: "recruiter", title: "Recruiter AI Workspace | CareerCraft" },
+    "/tracker": { view: "dashboard", activeTab: "tracker", title: "Application Tracker | CareerCraft" },
     "/interview": { view: "dashboard", activeTab: "mock-coach", title: "Mock Interview Coach | CareerCraft" },
     "/templates": { view: "dashboard", activeTab: "career-templates", title: "Career Templates | CareerCraft" },
     "/settings": { view: "dashboard", activeTab: "settings", title: "AI & BYOK Settings | CareerCraft" },
@@ -735,62 +841,406 @@ function App() {
   const initialRoute = getInitialRoute();
   const [view, setView] = useState(initialRoute.view);
   const [activeTab, setActiveTab] = useState(initialRoute.activeTab);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [showMoreNavMenu, setShowMoreNavMenu] = useState(false);
   const [showExtensionModal, setShowExtensionModal] = useState(false);
   const [viewingProofScreenshot, setViewingProofScreenshot] = useState(null);
   const [watchLiveWindow, setWatchLiveWindow] = useState(true);
   const [autoApplyMode, setAutoApplyMode] = useState("hybrid");
-  const [autoApplyQueue, setAutoApplyQueue] = useState([
-    { id: "app-1", jobTitle: "Account Executive - AI Sales", company: "Cloudflare", ats: "Greenhouse", score: 95, status: "Ready", url: "https://boards.greenhouse.io/cloudflare/jobs/7695702" },
-    { id: "app-2", jobTitle: "Senior Infrastructure Engineer", company: "GitLab", ats: "Greenhouse", score: 91, status: "Ready", url: "https://job-boards.greenhouse.io/gitlab/jobs/8503792002" },
-    { id: "app-3", jobTitle: "Software Engineer - Core", company: "Discord", ats: "Greenhouse", score: 88, status: "Ready", url: "https://job-boards.greenhouse.io/discord/jobs/8599937002" }
-  ]);
+  const [autoApplyQueue, setAutoApplyQueue] = useState(() => {
+    const stored = localStorage.getItem("ai_apply_auto_apply_queue");
+    if (stored) try { return JSON.parse(stored); } catch {}
+    return [
+      { id: "app-1", jobTitle: "Account Executive - AI Sales", company: "Cloudflare", ats: "Greenhouse", score: 95, status: "Ready", url: "https://boards.greenhouse.io/cloudflare/jobs/7695702" },
+      { id: "app-2", jobTitle: "Senior Infrastructure Engineer", company: "GitLab", ats: "Greenhouse", score: 91, status: "Ready", url: "https://job-boards.greenhouse.io/gitlab/jobs/8503792002" },
+      { id: "app-3", jobTitle: "Software Engineer - Core", company: "Discord", ats: "Greenhouse", score: 88, status: "Ready", url: "https://job-boards.greenhouse.io/discord/jobs/8599937002" }
+    ];
+  });
   const [submittingAutoApplyId, setSubmittingAutoApplyId] = useState(null);
   const [autoApplyLogs, setAutoApplyLogs] = useState([]);
+  // "Lanes" -- named parallel auto-apply configs (each its own search
+  // filters), all drawing from one shared daily cap below. Matches Tsenta's
+  // Auto Apply page; no subscription/tier gating, per explicit decision.
+  const [autoApplyLanes, setAutoApplyLanes] = useState(() => {
+    const stored = localStorage.getItem("ai_apply_auto_apply_lanes");
+    if (stored) try { return JSON.parse(stored); } catch {}
+    return [{ id: "lane-default", name: "Default", filters: {}, active: true }];
+  });
+  const [autoApplyDailyCap, setAutoApplyDailyCap] = useState(() => {
+    const stored = localStorage.getItem("ai_apply_daily_cap");
+    return stored ? parseInt(stored, 10) || 10 : 10;
+  });
+  // {date: "YYYY-MM-DD", count}. Resets automatically once the stored date
+  // isn't today -- no server-side cron needed for a same-device daily cap.
+  const [autoApplyUsageToday, setAutoApplyUsageToday] = useState(() => {
+    const today = new Date().toISOString().split("T")[0];
+    const stored = localStorage.getItem("ai_apply_daily_usage");
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored);
+        if (parsed.date === today) return parsed;
+      } catch {}
+    }
+    return { date: today, count: 0 };
+  });
+  // { fields, item, companyName } when an auto-apply attempt hit a field it
+  // couldn't safely fill (automation_engine.py's getUnfilledRequiredFields
+  // safety gate) and needs the candidate's input before retrying; null when
+  // the modal is closed.
+  const [completeProfileRequest, setCompleteProfileRequest] = useState(null);
+  const [completeProfileSaving, setCompleteProfileSaving] = useState(false);
+  // The autoApplyQueue item currently open in the full-page Application
+  // Review view (Form/Resume/Cover/Job tabs); null when closed.
+  const [reviewingApplication, setReviewingApplication] = useState(null);
+  // The item currently open in the full-page live-apply view (tailor -> fill
+  // -> submit, watched in real time). Every Apply entry point normalizes
+  // into an autoApplyQueue item first (see buildQueueItemFromBoardJob
+  // below), so there's one slot, one queue, matching Tsenta's single
+  // unified "All applications" list.
+  const [liveApplyQueueItem, setLiveApplyQueueItem] = useState(null);
+  // Sub-tab within the "Personal Profile" page: the WYSIWYG resume builder
+  // vs. the structured Profile Details editor (ProfileEditor.jsx).
+  const [profilePageSubTab, setProfilePageSubTab] = useState("resume");
+  // Status filter for the Overview "All applications" table (All/Submitted/
+  // In flight/Needs you/Failed/Skipped), matching Tsenta's tab set.
+  const [applicationsFilterTab, setApplicationsFilterTab] = useState("All");
+  // Persistent AI Assistant panel's open/collapsed state -- lifted here
+  // (rather than kept internal to AssistantPanel) so main-content's margin
+  // can be computed alongside it.
+  const [assistantPanelOpen, setAssistantPanelOpen] = useState(true);
+
+  // Shared by the initial call and CompleteProfileModal's retry: posts the
+  // submit request with whichever profile is current, reports the result
+  // (toast + queue status), and returns the parsed response so the caller
+  // can check unfilled_required_fields uniformly.
+  // Shared by the old blocking submit path (below) and the new live-apply
+  // page (LiveApplyPage polls /api/auto-apply/status and hands the final
+  // result here) -- one place decides what a finished run means for
+  // autoApplyQueue/applications, whichever path produced the result.
+  const processAutoApplyResult = (item, profileForRequest, data) => {
+    setAutoApplyLogs(data.logs || [data.error || "Completed application task."]);
+
+    // automation_engine.py's safety gate: fields it couldn't safely fill
+    // (getUnfilledRequiredFields()). Report neither success nor failure yet
+    // -- the candidate answers once via CompleteProfileModal and it retries
+    // automatically -- the caller checks this same field on the return value.
+    if (data.unfilled_required_fields && data.unfilled_required_fields.length > 0) {
+      setAutoApplyQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, status: "Needs You" } : q)));
+      return data;
+    }
+
+    const isSuccess = data.success || data.proof_screenshot;
+    if (isSuccess) {
+      toast.success(`✓ Application processed for ${data.job || item.jobTitle}!`);
+    } else {
+      toast.error(`✗ Application failed for ${item.jobTitle}${data.error ? ": " + data.error : "."}`);
+    }
+
+    const updatedItem = {
+      ...item,
+      // Previously always set to "Submitted" even when isSuccess was
+      // false -- a failed run looked identical to a real submission
+      // everywhere in the UI (status badge, Overview table, Tracker
+      // Pipeline bridge below). Real failures now show up as "Failed".
+      status: isSuccess ? "Submitted" : "Failed",
+      submittedAt: new Date().toLocaleTimeString(),
+      resumeUsed: data.resume_used || (profileForRequest ? profileForRequest.personal?.name : "Active Resume"),
+      proofScreenshot: data.proof_screenshot || "",
+      // Powers the Application Review page: every field the automation
+      // engine's getAllFormFieldsSnapshot() saw on the form (filled or
+      // blank), a snapshot of whatever cover letter text was current at
+      // submit time, and which profile to render on the Resume tab.
+      filledFields: data.filled_fields || [],
+      coverLetterSnapshot: coverLetterText || "",
+      jobUrl: item.url,
+      resumeProfileId: activeProfileId,
+      tailoredResumeMarkdown: data.tailored_resume_markdown || null,
+      jobDescription: data.job_description || item.jobDescription || null,
+    };
+    setAutoApplyQueue((prev) => prev.map((q) => (q.id === item.id ? updatedItem : q)));
+    // Bridges autoApplyQueue (transient, per-run) into applications (the
+    // durable record Tracker Pipeline reads) -- previously only the manual
+    // "Add Application" modal ever populated applications, so a real
+    // automated submission never showed up in Pipeline at all. Only a real
+    // success counts as an application on record.
+    if (isSuccess) {
+      setApplications((prev) => [
+        { id: Date.now(), company: item.company, title: item.jobTitle, status: "Applied", date: new Date().toISOString().split("T")[0] },
+        ...prev,
+      ]);
+    }
+    // Spreading `data` keeps every existing caller's `data.unfilled_required_fields`/
+    // `data.error` reads working unchanged; `updatedItem` is additive, read
+    // only by the new live-apply completion handler below.
+    return { ...data, updatedItem };
+  };
+
+  // Shared by every non-interactive apply path (assistant-triggered,
+  // lane runs, CompleteProfileModal retries) -- starts a run the same way
+  // LiveApplyPage does (POST /api/auto-apply/start, poll /status/<id>) and
+  // waits for it here instead of rendering progress. This replaces a direct
+  // blocking POST to the old /api/auto-apply/submit, which on Windows in
+  // headed mode spawned a separate desktop console window running Playwright
+  // (backend/run_edge_gui_standalone.py) -- fragile in practice (the console
+  // could exit without ever completing the application, with nothing in the
+  // UI to explain why) and not how the real product works: Tsenta's own
+  // automation is pure server-side, no local browser window at all. Every
+  // apply path now goes through the same reliable headless pipeline.
+  const pollAutoApplyExecution = async (payload) => {
+    const startRes = await fetch(`${API_BASE_URL}/api/auto-apply/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Gemini-Key": apiKey || "" },
+      body: JSON.stringify(payload),
+    });
+    const startData = await startRes.json();
+    // __pollFailed distinguishes "never got a real result" from a genuine
+    // completed result that happens to carry its own `error`/`message`
+    // fields -- callers check this flag rather than guessing from shape.
+    if (!startRes.ok || !startData.executionId) {
+      return { __pollFailed: true, error: startData.error || "Couldn't start the application." };
+    }
+    while (true) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const statusRes = await fetch(`${API_BASE_URL}/api/auto-apply/status/${startData.executionId}`);
+      const statusData = await statusRes.json();
+      if (statusData.status === "completed") return statusData.result || {};
+      if (statusData.status === "failed") return { __pollFailed: true, error: statusData.error || statusData.message || "Application failed." };
+    }
+  };
+
+  const runAutoApplySubmit = async (item, profileForRequest) => {
+    const data = await pollAutoApplyExecution({
+      jobUrl: item.url,
+      mode: autoApplyMode,
+      watchLive: false,
+      resumeData: profileForRequest,
+      resumePdfBase64: activeResumePdfBase64,
+      resumeOptimizationLevel: profileForRequest?.applicationDefaults?.resumeOptimizationLevel,
+      apiKey: apiKey || "",
+    });
+    if (data.__pollFailed) {
+      toast.error(`✗ Application failed for ${item.jobTitle}: ${data.error}`);
+      return data;
+    }
+    return processAutoApplyResult(item, profileForRequest, data);
+  };
+
+  // Enforces the shared daily cap across every apply entry point (the
+  // per-row button, a lane's "Apply now", or an assistant-approved action)
+  // -- counted once per distinct job attempted, not per HTTP call, so a
+  // CompleteProfileModal retry of the SAME item doesn't consume a second
+  // slot. Recomputes "today" fresh rather than trusting stale state, so a
+  // long-running session that crosses midnight still resets correctly.
+  const tryConsumeDailyCapSlot = () => {
+    const today = new Date().toISOString().split("T")[0];
+    // Reads the render-time value directly rather than trying to read the
+    // result back out of a setState updater -- React doesn't run that
+    // updater synchronously, so a variable set inside it and read right
+    // after the setState call always saw its pre-call value (always
+    // `false` here), permanently blocking every apply attempt regardless
+    // of actual usage. This button is only ever clicked by one user at a
+    // time, so the render-time value is accurate enough for a UI cap gate.
+    const current = autoApplyUsageToday.date === today ? autoApplyUsageToday : { date: today, count: 0 };
+    if (current.count >= autoApplyDailyCap) return false;
+    setAutoApplyUsageToday({ date: today, count: current.count + 1 });
+    return true;
+  };
 
   const handleTriggerAutoApply = async (item) => {
+    if (!tryConsumeDailyCapSlot()) {
+      toast.error(`Daily auto-apply cap reached (${autoApplyDailyCap}/day). Raise it in Auto Apply, or wait until tomorrow.`);
+      return;
+    }
     setSubmittingAutoApplyId(item.id);
     toast.info(`Launching Playwright Headless Agent for ${item.company}...`);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auto-apply/submit`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Gemini-Key": apiKey || ""
-        },
-        body: JSON.stringify({
-          jobUrl: item.url,
-          mode: autoApplyMode,
-          watchLive: watchLiveWindow,
-          headed: watchLiveWindow,
-          resumeData: activeProfile,
-          apiKey: apiKey || ""
-        })
-      });
-      const data = await res.json();
-      setAutoApplyLogs(data.logs || [data.error || "Completed application task."]);
-      
-      const isSuccess = res.ok && (data.success || data.proof_screenshot);
-      if (isSuccess) {
-        toast.success(`✓ Application processed for ${data.job || item.jobTitle}!`);
-      } else {
-        toast.info(`Application completed for ${item.jobTitle}.`);
+      const data = await runAutoApplySubmit(item, activeProfile);
+      if (data.unfilled_required_fields && data.unfilled_required_fields.length > 0) {
+        setCompleteProfileRequest({
+          fields: data.unfilled_required_fields,
+          companyName: item.company,
+          retry: (updatedProfile) => runAutoApplySubmit(item, updatedProfile),
+        });
       }
-
-      setAutoApplyQueue((prev) =>
-        prev.map((q) => q.id === item.id ? {
-          ...q,
-          status: "Submitted",
-          submittedAt: new Date().toLocaleTimeString(),
-          resumeUsed: data.resume_used || (activeProfile ? activeProfile.personal?.name : "Active Resume"),
-          proofScreenshot: data.proof_screenshot || ""
-        } : q)
-      );
     } catch (err) {
       toast.error("Network error executing auto-apply submission.");
     } finally {
       setSubmittingAutoApplyId(null);
     }
   };
+
+  // Opens the live-apply page for an autoApplyQueue-shaped item (Overview
+  // "All applications" table) instead of blocking on the old single-shot
+  // fetch -- same daily-cap gate handleTriggerAutoApply enforces, since this
+  // replaces that entry point rather than adding a second uncapped one.
+  const startLiveApply = (item) => {
+    if (!tryConsumeDailyCapSlot()) {
+      toast.error(`Daily auto-apply cap reached (${autoApplyDailyCap}/day). Raise it in Auto Apply, or wait until tomorrow.`);
+      return;
+    }
+    setLiveApplyQueueItem(item);
+  };
+
+  // Normalizes a job-board-shaped result (jobResults / groupJobResults, from
+  // /api/search-jobs) into the same shape autoApplyQueue already uses --
+  // matches runLaneNow's conversion below.
+  const buildQueueItemFromBoardJob = (job) => ({
+    id: `board-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    jobTitle: job.title,
+    company: job.company,
+    ats: job.source || "Custom ATS",
+    score: job.matchScore || 80,
+    status: "Ready",
+    url: job.url,
+  });
+
+  // Job-board-shaped items (Auto Apply tab / Overview "Top job matches")
+  // used to open a live-apply run that only ever updated `applications`
+  // (the Tracker record) -- the job never appeared in autoApplyQueue, so
+  // "All applications" on the Overview tab never showed it. Real Tsenta
+  // adds the row to its one unified queue the instant you click Apply, so
+  // this now does the same: push into autoApplyQueue immediately, then
+  // hand off to the exact same queue-based live-apply path every other
+  // Apply button already uses.
+  const startLiveApplyBoard = (item) => {
+    if (!isAiKeyConfigured()) {
+      toast.error(`Please configure your ${getActiveAiKeyName()} in Settings first.`);
+      return;
+    }
+    const queueItem = buildQueueItemFromBoardJob(item);
+    setAutoApplyQueue((prev) => [queueItem, ...prev]);
+    startLiveApply(queueItem);
+  };
+
+  // "Approve all" on the Overview "All applications" table: our closest
+  // honest equivalent to Tsenta's bulk-approve-before-submit action. We
+  // don't have a "filled and paused for review" state to bulk-confirm, so
+  // this instead retries every item stuck on "Needs You" (respecting
+  // whatever profile answers were already saved) -- each one still goes
+  // through the normal CompleteProfileModal flow if it's still missing
+  // something, rather than silently forcing a submission.
+  const handleApproveAllNeedsYou = async () => {
+    const needsYou = autoApplyQueue.filter((q) => q.status === "Needs You");
+    if (needsYou.length === 0) return;
+    const remaining = autoApplyDailyCap - autoApplyUsageToday.count;
+    if (remaining <= 0) {
+      toast.error(`Daily auto-apply cap reached (${autoApplyDailyCap}/day).`);
+      return;
+    }
+    const toRetry = needsYou.slice(0, remaining);
+    toast.info(`Retrying ${toRetry.length} application(s) waiting on you...`);
+    for (const item of toRetry) {
+      await handleTriggerAutoApply(item);
+    }
+  };
+
+  // Direct (non-merging) replace of the active profile's applicationDefaults
+  // -- used by AssistantPanel's undo, which needs to restore the exact
+  // pre-action object, not merge a partial patch on top of current state.
+  const setApplicationDefaultsDirect = (defaults) => {
+    setProfiles((prev) => prev.map((p) => (p.id === activeProfileId ? { ...p, applicationDefaults: defaults } : p)));
+  };
+
+  // AssistantPanel only knows tab names (activeTab values), not URL paths --
+  // reuses the same routeMap navigateToRoute already reads from.
+  const navigateToTab = (tab) => {
+    const entry = Object.entries(routeMap).find(([, cfg]) => cfg.activeTab === tab);
+    if (entry) navigateToRoute(entry[0]);
+  };
+
+  // A lane's own "Apply now": searches /api/search-jobs with that lane's
+  // filters (independent of the global Browse-Jobs search state, so running
+  // a lane doesn't clobber whatever the user is currently browsing), queues
+  // the top matches, and runs handleTriggerAutoApply on each -- which is
+  // what actually enforces the shared daily cap via tryConsumeDailyCapSlot.
+  const runLaneNow = async (lane) => {
+    const remaining = autoApplyDailyCap - autoApplyUsageToday.count;
+    if (remaining <= 0) {
+      toast.error(`Daily auto-apply cap reached (${autoApplyDailyCap}/day).`);
+      return;
+    }
+    toast.info(`Searching matches for lane "${lane.name}"...`);
+    try {
+      const query = lane.filters.role || "Software Engineer";
+      const location = lane.filters.location || "Remote";
+      const res = await fetch(`${API_BASE_URL}/api/search-jobs?query=${encodeURIComponent(query)}&location=${encodeURIComponent(location)}`);
+      if (!res.ok) throw new Error("Search failed");
+      const results = await res.json();
+      const toApply = results.slice(0, Math.min(remaining, 5));
+      if (toApply.length === 0) {
+        toast.info(`No matches found for lane "${lane.name}".`);
+        return;
+      }
+      for (const job of toApply) {
+        const queueItem = {
+          id: `lane-${lane.id}-${Date.now()}-${Math.random()}`,
+          jobTitle: job.title,
+          company: job.company,
+          ats: job.source || "Custom ATS",
+          score: job.matchScore || 80,
+          status: "Ready",
+          url: job.url,
+        };
+        setAutoApplyQueue((prev) => [queueItem, ...prev]);
+        await handleTriggerAutoApply(queueItem);
+      }
+      toast.success(`Lane "${lane.name}" applied to ${toApply.length} job(s).`);
+    } catch (err) {
+      toast.error(`Lane run failed: ${err.message}`);
+    }
+  };
+
+  // Merges a { applicationDefaultsPatch, savedFieldAnswersPatch } answer set
+  // (from CompleteProfileModal) into a profile object -- shared by the save
+  // handler both for updating persisted state and for building the payload
+  // used to retry immediately (React state updates are async, so the retry
+  // request is built from this merge directly rather than reading back
+  // freshly-set state).
+  const mergeApplicationDefaultsPatch = (profile, applicationDefaultsPatch, savedFieldAnswersPatch) => {
+    const mergedDefaults = { ...(profile.applicationDefaults || {}) };
+    Object.entries(applicationDefaultsPatch).forEach(([group, val]) => {
+      mergedDefaults[group] = typeof val === "object" && val !== null
+        ? { ...(mergedDefaults[group] || {}), ...val }
+        : val;
+    });
+    return {
+      ...profile,
+      applicationDefaults: mergedDefaults,
+      savedFieldAnswers: { ...(profile.savedFieldAnswers || {}), ...savedFieldAnswersPatch },
+    };
+  };
+
+  // Generic across every auto-apply call site: each one supplies its own
+  // `retry(updatedProfile)` closure (its own fetch + its own result-state
+  // handling -- toasts, queue/list updates -- since handleTriggerAutoApply
+  // and handleAutoApply update completely different pieces of state), and
+  // this just handles the shared parts: merging the answer into the
+  // profile, and re-opening the modal if something is STILL missing rather
+  // than silently giving up.
+  const handleCompleteProfileSave = async ({ applicationDefaultsPatch, savedFieldAnswersPatch }) => {
+    if (!completeProfileRequest) return;
+    setCompleteProfileSaving(true);
+    try {
+      const updatedProfile = mergeApplicationDefaultsPatch(activeProfile, applicationDefaultsPatch, savedFieldAnswersPatch);
+      setProfiles((prev) => prev.map((p) => (p.id === activeProfileId ? { ...p, applicationDefaults: updatedProfile.applicationDefaults, savedFieldAnswers: updatedProfile.savedFieldAnswers } : p)));
+
+      const data = await completeProfileRequest.retry(updatedProfile);
+
+      if (data && data.unfilled_required_fields && data.unfilled_required_fields.length > 0) {
+        setCompleteProfileRequest({ ...completeProfileRequest, fields: data.unfilled_required_fields });
+        toast.info("A few more details are still needed.");
+        return;
+      }
+
+      setCompleteProfileRequest(null);
+    } catch (err) {
+      toast.error("Network error retrying auto-apply submission.");
+    } finally {
+      setCompleteProfileSaving(false);
+    }
+  };
+
+  const handleCompleteProfileCancel = () => setCompleteProfileRequest(null);
 
   const navigateToRoute = (path) => {
     const config = routeMap[path];
@@ -842,7 +1292,7 @@ function App() {
   const [apiKey, setApiKey] = useState(() => localStorage.getItem("ai_apply_api_key") || "");
   const [apiKeyVerified, setApiKeyVerified] = useState(false);
   const [verifyingApiKey, setVerifyingApiKey] = useState(false);
-  const [firebaseConfig, setFirebaseConfig] = useState(() => localStorage.getItem("ai_apply_firebase_config") || "");
+  const [firebaseConfig, setFirebaseConfig] = useState(() => localStorage.getItem("ai_apply_firebase_config") || DEFAULT_FIREBASE_CONFIG);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [automationMode, setAutomationMode] = useState(() => localStorage.getItem("ai_apply_app_mode") || "hybrid");
   const [user, setUser] = useState(null);
@@ -1183,6 +1633,11 @@ function App() {
       },
     ],
     activeResumeId = activeProfile.activeResumeId || "default_resume",
+    // The actual uploaded resume file (base64) for the currently-selected
+    // version, if one was ever uploaded/parsed -- used so native auto-apply
+    // attaches the candidate's real resume instead of a generated fallback.
+    activeResumePdfBase64 =
+      (activeProfileResumes.find((r) => r.id === activeResumeId) || {}).pdfBase64 || "",
     switchResumeVersion = (D) => {
       setProfiles((W) =>
         W.map((le) => {
@@ -1306,12 +1761,23 @@ function App() {
     [voiceTurnNumber, setVoiceTurnNumber] = useState(1),
     [jobSearchQuery, setJobSearchQuery] = useState(""),
     [jobResults, setJobResults] = useState([]),
+    [expandedJobGroupKeys, setExpandedJobGroupKeys] = useState({}),
+    [watchlist, setWatchlist] = useState([]),
+    [watchlistInput, setWatchlistInput] = useState(""),
+    [addingToWatchlist, setAddingToWatchlist] = useState(!1),
+    [discoveredFeed, setDiscoveredFeed] = useState([]),
+    [loadingFeed, setLoadingFeed] = useState(!1),
+    [checkingNow, setCheckingNow] = useState(!1),
     [searchingJobs, setSearchingJobs] = useState(!1),
     [personalizedSearch, setPersonalizedSearch] = useState(!0),
     [autoApplyingJobId, setAutoApplyingJobId] = useState(null),
     [autoApplyRunning, setAutoApplyRunning] = useState(!1),
     [autoApplyStatus, setAutoApplyStatus] = useState(null),
     [showAddApplicationModal, setShowAddApplicationModal] = useState(!1),
+    [showAddLaneModal, setShowAddLaneModal] = useState(!1),
+    [newLaneName, setNewLaneName] = useState(""),
+    [newLaneRole, setNewLaneRole] = useState(""),
+    [newLaneLocation, setNewLaneLocation] = useState(""),
     [newAppCompany, setNewAppCompany] = useState(""),
     [newAppTitle, setNewAppTitle] = useState(""),
     [newAppStatus, setNewAppStatus] = useState("Applied"),
@@ -1351,6 +1817,21 @@ function App() {
       );
     }, [applications]),
     useEffect(() => {
+      localStorage.setItem(
+        "ai_apply_auto_apply_queue",
+        JSON.stringify(autoApplyQueue),
+      );
+    }, [autoApplyQueue]),
+    useEffect(() => {
+      localStorage.setItem("ai_apply_auto_apply_lanes", JSON.stringify(autoApplyLanes));
+    }, [autoApplyLanes]),
+    useEffect(() => {
+      localStorage.setItem("ai_apply_daily_cap", String(autoApplyDailyCap));
+    }, [autoApplyDailyCap]),
+    useEffect(() => {
+      localStorage.setItem("ai_apply_daily_usage", JSON.stringify(autoApplyUsageToday));
+    }, [autoApplyUsageToday]),
+    useEffect(() => {
       localStorage.setItem("ai_apply_api_key", apiKey);
     }, [apiKey]),
     useEffect(() => {
@@ -1359,6 +1840,14 @@ function App() {
     useEffect(() => {
       localStorage.setItem("ai_apply_firebase_config", firebaseConfig);
     }, [firebaseConfig]),
+    useEffect(() => {
+      if (user && user.uid) {
+        loadWatchlist();
+        loadDiscoveredFeed();
+      } else {
+        (setWatchlist([]), setDiscoveredFeed([]));
+      }
+    }, [user]),
     useEffect(() => {
       localStorage.setItem("ai_apply_latex_passcode", latexPasscode);
     }, [latexPasscode]),
@@ -1407,6 +1896,9 @@ function App() {
             W.applications &&
               Array.isArray(W.applications) &&
               setApplications(W.applications),
+            W.autoApplyQueue &&
+              Array.isArray(W.autoApplyQueue) &&
+              setAutoApplyQueue(W.autoApplyQueue),
             W.apiKey && setApiKey(W.apiKey));
         } catch (W) {
           console.warn("[Firebase] Initial load failed: ", W);
@@ -1422,6 +1914,7 @@ function App() {
             profiles: profiles,
             activeProfileId: activeProfileId,
             applications: applications,
+            autoApplyQueue: autoApplyQueue,
             apiKey: apiKey,
           }),
             console.log("[Firebase Cloud Sync] Auto-saved changes."));
@@ -1432,7 +1925,7 @@ function App() {
         }
       }, 1500);
       return () => clearTimeout(D);
-    }, [profiles, activeProfileId, applications, apiKey, firebaseConfig, user]),
+    }, [profiles, activeProfileId, applications, autoApplyQueue, apiKey, firebaseConfig, user]),
     useEffect(() => {
       const D = (W) => {
         W.key === "ai_apply_app_mode" &&
@@ -1444,7 +1937,7 @@ function App() {
       );
     }, []),
     useEffect(() => {
-      activeTab === "job-board" && searchJobs();
+      (activeTab === "job-board" || activeTab === "overview") && jobResults.length === 0 && searchJobs();
     }, [activeTab]));
   const handleCreateProfile = () => {
       const D = prompt(
@@ -1646,11 +2139,19 @@ function App() {
       const W = D.target.files[0];
       if (!W) return;
       // API key check removed so local PyPDF2/pdfplumber fallback parser works seamlessly even without an API key
-      const le = prompt(
+      const defaultLabel = W.name.replace(/\.(pdf|docx)$/i, "");
+      // Cancelling (or clearing) this prompt must NOT abort the upload --
+      // it used to (`if (!le) return`), which silently dropped the entire
+      // parse with no error shown, easy to trigger by reflexively
+      // dismissing a second dialog right after the "name this profile" one.
+      // The label is cosmetic (a version name the user can rename later via
+      // "Rename Version"), so fall back to the filename instead of treating
+      // "no label" as "cancel the upload".
+      const promptResult = prompt(
         "Enter a label for this resume version (e.g. 'Frontend Dev', 'ML Specialist'):",
-        W.name.replace(".pdf", ""),
+        defaultLabel,
       );
-      if (!le) return;
+      const le = promptResult && promptResult.trim() ? promptResult.trim() : defaultLabel;
       setParsingResume(!0);
       const Se = new FileReader();
       ((Se.onload = async () => {
@@ -1772,7 +2273,17 @@ function App() {
                 return {
                   ...mt,
                   personal: mergedPersonal,
-                  name: mergedPersonal.name,
+                  // NOT `name: mergedPersonal.name` -- mt.name is the
+                  // user-chosen PROFILE nickname shown in the profile
+                  // switcher dropdown (see `{D.name}` there), a completely
+                  // different thing from the candidate's own name parsed
+                  // from the resume (mergedPersonal.name, used everywhere
+                  // else via personal.name). Overwriting it here silently
+                  // destroyed the nickname on every resume upload -- e.g. a
+                  // profile named "Backend Track" would relabel itself to
+                  // the candidate's own name after the first upload, and
+                  // every profile for the same candidate would collapse to
+                  // an identical, indistinguishable dropdown label.
                   email: mergedPersonal.email,
                   phone: mergedPersonal.phone,
                   location: mergedPersonal.location,
@@ -1843,7 +2354,7 @@ function App() {
       const candidateUrls = [
         "http://localhost:5005",
         "http://localhost:5000",
-        "https://ai-apply-backend-414523842687.us-central1.run.app"
+        "https://ai-apply-backend-6qcy7wtvma-uc.a.run.app"
       ];
 
       let verified = false;
@@ -2610,6 +3121,98 @@ function App() {
         setGradingAnswer(!1);
       }
     },
+    loadWatchlist = async () => {
+      if (!user || !user.uid) return;
+      try {
+        const D = await fetch(
+          `${API_BASE_URL}/api/job-watchlist?userId=${encodeURIComponent(user.uid)}`,
+        );
+        if (D.ok) setWatchlist(await D.json());
+      } catch (D) {
+        console.warn("Failed to load watchlist:", D);
+      }
+    },
+    loadDiscoveredFeed = async () => {
+      if (!user || !user.uid) return;
+      setLoadingFeed(!0);
+      try {
+        const D = await fetch(
+          `${API_BASE_URL}/api/discover-jobs/feed?userId=${encodeURIComponent(user.uid)}&limit=100`,
+        );
+        if (D.ok) setDiscoveredFeed(await D.json());
+      } catch (D) {
+        console.warn("Failed to load discovered jobs feed:", D);
+      } finally {
+        setLoadingFeed(!1);
+      }
+    },
+    handleAddToWatchlist = async () => {
+      if (!user || !user.uid) {
+        alert("Please sign in to use the watched-companies job feed.");
+        return;
+      }
+      const D = watchlistInput.trim();
+      if (!D) return;
+      setAddingToWatchlist(!0);
+      try {
+        const W = await fetch(`${API_BASE_URL}/api/job-watchlist/add`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: user.uid, companyInput: D }),
+        });
+        const le = await W.json();
+        if (!W.ok) {
+          alert(le.error || "Couldn't add that company.");
+          return;
+        }
+        (setWatchlist(le.watchlist), setWatchlistInput(""));
+        toast.success(
+          `Watching ${le.resolved.companyName} (${le.resolved.atsType}, ${le.resolved.jobCount} current openings).`,
+        );
+      } catch (D) {
+        alert("Failed to add company: " + D.message);
+      } finally {
+        setAddingToWatchlist(!1);
+      }
+    },
+    handleRemoveFromWatchlist = async (D) => {
+      if (!user || !user.uid) return;
+      try {
+        const W = await fetch(
+          `${API_BASE_URL}/api/job-watchlist/${D}?userId=${encodeURIComponent(user.uid)}`,
+          { method: "DELETE" },
+        );
+        if (W.ok) setWatchlist(await W.json());
+      } catch (D) {
+        alert("Failed to remove company: " + D.message);
+      }
+    },
+    handleCheckNow = async () => {
+      if (!user || !user.uid) return;
+      setCheckingNow(!0);
+      try {
+        const D = await fetch(`${API_BASE_URL}/api/discover-jobs/run-for-user`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: user.uid }),
+        });
+        const W = await D.json();
+        if (!D.ok) {
+          alert(W.error || "Check failed.");
+          return;
+        }
+        await loadDiscoveredFeed();
+        toast.success(
+          W.newJobsFound > 0
+            ? `Found ${W.newJobsFound} new job${W.newJobsFound === 1 ? "" : "s"} across ${W.companiesChecked} watched compan${W.companiesChecked === 1 ? "y" : "ies"}.`
+            : `No new postings since last check (${W.companiesChecked} companies watched).`,
+        );
+      } catch (D) {
+        alert("Check failed: " + D.message);
+      } finally {
+        setCheckingNow(!1);
+      }
+    },
     searchJobs = async () => {
       var D;
       (setSearchingJobs(!0), setJobResults([]));
@@ -2644,6 +3247,52 @@ function App() {
         setSearchingJobs(!1);
       }
     },
+    // Shared by the initial call, CompleteProfileModal's retry, and the
+    // live-apply page's completion handler -- same reasoning as
+    // processAutoApplyResult above -- this flow updates different state
+    // (applications/autoApplyStatus, not autoApplyQueue), so it's a
+    // separate helper rather than reusing that one.
+    processAutoApply2Result = (D, profileForRequest, le) => {
+      setAutoApplyLogs((Se) => [...Se, ...(le.logs || [])]);
+
+      if (le.unfilled_required_fields && le.unfilled_required_fields.length > 0) {
+        return le;
+      }
+
+      le.success
+        ? (setAutoApplyStatus("success"),
+          setApplications((Se) => [
+            {
+              id: Date.now(),
+              company: D.company,
+              title: D.title,
+              status:
+                automationMode === "auto"
+                  ? "Applied (Auto)"
+                  : "Applied (Review)",
+              date: new Date().toISOString().split("T")[0],
+            },
+            ...Se,
+          ]))
+        : setAutoApplyStatus("error");
+      return le;
+    },
+    // Same reasoning as pollAutoApplyExecution above: goes through
+    // /api/auto-apply/start + polling instead of the old blocking
+    // /api/auto-apply/submit, so this pipeline never spawns the fragile
+    // Windows desktop console subprocess either.
+    runAutoApply2Submit = async (D, profileForRequest) => {
+      const le = await pollAutoApplyExecution({
+        resumeData: profileForRequest,
+        resumePdfBase64: activeResumePdfBase64,
+        jobUrl: D.url,
+        mode: automationMode,
+        watchLive: false,
+        resumeOptimizationLevel: profileForRequest?.applicationDefaults?.resumeOptimizationLevel,
+      });
+      if (le.__pollFailed) throw new Error(le.error);
+      return processAutoApply2Result(D, profileForRequest, le);
+    },
     handleAutoApply = async (D) => {
       if (!isAiKeyConfigured()) {
         toast.error(`Please configure your ${getActiveAiKeyName()} in Settings first.`);
@@ -2657,38 +3306,14 @@ function App() {
           `[AUTO-APPLY] Querying URL: ${D.url}`,
         ]));
       try {
-        const W = await fetch(`${API_BASE_URL}/api/auto-apply/submit`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Gemini-Key": apiKey,
-              "X-HuggingFace-Key": hfApiKey,
-          },
-          body: JSON.stringify({
-            resumeData: activeProfile,
-            jobUrl: D.url,
-            mode: automationMode,
-          }),
-        });
-        if (!W.ok) throw new Error("Auto-apply request failed");
-        const le = await W.json();
-        (setAutoApplyLogs((Se) => [...Se, ...le.logs]),
-          le.success
-            ? (setAutoApplyStatus("success"),
-              setApplications((Se) => [
-                {
-                  id: Date.now(),
-                  company: D.company,
-                  title: D.title,
-                  status:
-                    automationMode === "auto"
-                      ? "Applied (Auto)"
-                      : "Applied (Review)",
-                  date: new Date().toISOString().split("T")[0],
-                },
-                ...Se,
-              ]))
-            : setAutoApplyStatus("error"));
+        const le = await runAutoApply2Submit(D, activeProfile);
+        if (le.unfilled_required_fields && le.unfilled_required_fields.length > 0) {
+          setCompleteProfileRequest({
+            fields: le.unfilled_required_fields,
+            companyName: D.company,
+            retry: (updatedProfile) => runAutoApply2Submit(D, updatedProfile),
+          });
+        }
       } catch (W) {
         (setAutoApplyLogs((le) => [...le, `[AUTO-APPLY ERROR] ${W.message}`]),
           setAutoApplyStatus("error"));
@@ -3236,7 +3861,6 @@ function App() {
     ) : (
       <AuthPage
         firebaseConfig={firebaseConfig}
-        setFirebaseConfig={setFirebaseConfig}
         onLoginSuccess={(D) => {
           (setUser(D), setSkipAuth(!1));
         }}
@@ -3247,313 +3871,129 @@ function App() {
     )
   ) : (
     <div className="app-container">
-      <div className="sidebar">
-        <div>
-          <div
-            className="logo-container"
-            style={{
-              cursor: "pointer",
-            }}
-            onClick={() => setView("landing")}
-          >
-            <IconSparkles
-              className="pulse-primary"
-              style={{
-                color: "var(--primary)",
-              }}
-            />
-            <div className="logo-text">{"AI-Apply Pro"}</div>
-          </div>
-          <div className="nav-links">
-            <div
-              style={{
-                padding: "0 12px 6px 12px",
-                fontSize: "10px",
-                fontWeight: "bold",
-                textTransform: "uppercase",
-                tracking: "0.05em",
-                color: "var(--text-muted)",
-                marginTop: "12px",
-              }}
-            >
-              {"Pipeline & CRM"}
-            </div>
-            <button
-              className={`nav-item ${activeTab === "overview" ? "active" : ""}`}
-              onClick={() => navigateToRoute("/dashboard")}
-            >
-              <IconLayoutDashboard size={18} />
-              {"Overview"}
-            </button>
-            <button
-              className={`nav-item ${activeTab === "job-board" ? "active" : ""}`}
-              onClick={() => navigateToRoute("/jobs")}
-            >
-              <IconSearch size={18} />
-              {"Auto-Apply Feed"}
-            </button>
-            <div
-              style={{
-                padding: "16px 12px 6px 12px",
-                fontSize: "10px",
-                fontWeight: "bold",
-                textTransform: "uppercase",
-                tracking: "0.05em",
-                color: "var(--text-muted)",
-              }}
-            >
-              {"Base Materials"}
-            </div>
-            <button
-              className={`nav-item ${activeTab === "profile" ? "active" : ""}`}
-              onClick={() => navigateToRoute("/profile")}
-            >
-              <IconUser size={18} />
-              {"Personal Profile"}
-            </button>
-            <div
-              style={{
-                padding: "16px 12px 6px 12px",
-                fontSize: "10px",
-                fontWeight: "bold",
-                textTransform: "uppercase",
-                tracking: "0.05em",
-                color: "var(--text-muted)",
-              }}
-            >
-              {"Tailoring Studio"}
-            </div>
-            <button
-              className={`nav-item ${activeTab === "tailoring-workspace" ? "active" : ""}`}
-              onClick={() => navigateToRoute("/tailor")}
-            >
-              <IconSparkles
-                size={18}
-                style={{
-                  color: "var(--primary)",
-                }}
-              />
-              {"Tailoring Workspace"}
-            </button>
-            <button
-              className={`nav-item ${activeTab === "recruiter" ? "active" : ""}`}
-              onClick={() => navigateToRoute("/recruiter")}
-            >
-              <IconUserCheck size={18} style={{ color: "#a855f7" }} />
-              {"Recruiter Workspace"}
-            </button>
-            <div
-              style={{
-                padding: "16px 12px 6px 12px",
-                fontSize: "10px",
-                fontWeight: "bold",
-                textTransform: "uppercase",
-                tracking: "0.05em",
-                color: "var(--text-muted)",
-              }}
-            >
-              {"Outreach & Prep"}
-            </div>
-            <button
-              className={`nav-item ${activeTab === "mock-coach" ? "active" : ""}`}
-              onClick={() => navigateToRoute("/interview")}
-            >
-              <IconMessageSquare size={18} />
-              {"Mock Interview"}
-            </button>
-            <button
-              className={`nav-item ${activeTab === "career-templates" ? "active" : ""}`}
-              onClick={() => navigateToRoute("/templates")}
-            >
-              <IconBookOpen size={18} />
-              {"Career Templates"}
-            </button>
-            <div
-              style={{
-                padding: "16px 12px 6px 12px",
-                fontSize: "10px",
-                fontWeight: "bold",
-                textTransform: "uppercase",
-                tracking: "0.05em",
-                color: "var(--text-muted)",
-              }}
-            >
-              {"Configuration"}
-            </div>
-            <button
-              className={`nav-item ${activeTab === "settings" ? "active" : ""}`}
-              onClick={() => navigateToRoute("/settings")}
-            >
-              <IconSettings size={18} />
-              {"AI settings (BYOK)"}
-            </button>
-          </div>
+      <div className="topnav">
+        <div
+          className="logo-container"
+          style={{ cursor: "pointer", flexShrink: 0 }}
+          onClick={() => setView("landing")}
+        >
+          <IconSparkles className="pulse-primary" style={{ color: "var(--primary)" }} />
+          <div className="logo-text">{"AI-Apply Pro"}</div>
         </div>
-        {firebaseConfig && (
-          <div
-            style={{
-              background: "rgba(255, 255, 255, 0.03)",
-              border: "1px solid rgba(255, 255, 255, 0.05)",
-              borderRadius: "8px",
-              padding: "12px",
-              marginBottom: "4px",
-              fontSize: "12px",
-              textAlign: "left",
-            }}
-          >
-            {user ? (
-              <div>
+        <button
+          onClick={(e) => { e.stopPropagation(); setAssistantPanelOpen((v) => !v); }}
+          className="btn btn-secondary"
+          style={{ padding: "7px", display: "flex", marginLeft: "12px" }}
+          title={assistantPanelOpen ? "Collapse assistant" : "Open assistant"}
+        >
+          <IconPanelLeft size={16} />
+        </button>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "2px", flex: 1, marginLeft: "24px" }}>
+          <button className={`nav-item-h ${activeTab === "overview" ? "active" : ""}`} onClick={() => navigateToRoute("/dashboard")}>
+            {"Dashboard"}
+          </button>
+          <button className={`nav-item-h ${activeTab === "job-board" ? "active" : ""}`} onClick={() => navigateToRoute("/jobs")}>
+            {"Auto Apply"}
+          </button>
+          <button className={`nav-item-h ${activeTab === "profile" ? "active" : ""}`} onClick={() => navigateToRoute("/profile")}>
+            {"Profile"}
+          </button>
+          <button className={`nav-item-h ${activeTab === "tracker" ? "active" : ""}`} onClick={() => navigateToRoute("/tracker")}>
+            {"Tracker"}
+          </button>
+          <div style={{ position: "relative" }}>
+            <button
+              className={`nav-item-h ${["tailoring-workspace", "recruiter", "mock-coach", "career-templates"].includes(activeTab) ? "active" : ""}`}
+              onClick={() => setShowMoreNavMenu((v) => !v)}
+              style={{ display: "flex", alignItems: "center", gap: "4px" }}
+            >
+              {"More"}
+              <IconChevronDown size={14} />
+            </button>
+            {showMoreNavMenu && (
+              <>
+                <div style={{ position: "fixed", inset: 0, zIndex: 199 }} onClick={() => setShowMoreNavMenu(false)} />
                 <div
+                  className="glass-panel"
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    color: "var(--success)",
-                    fontWeight: "600",
-                    marginBottom: "4px",
+                    position: "absolute", top: "calc(100% + 6px)", left: 0, minWidth: "220px",
+                    padding: "6px", zIndex: 200, display: "flex", flexDirection: "column", gap: "2px",
                   }}
                 >
-                  <div
-                    style={{
-                      width: "6px",
-                      height: "6px",
-                      borderRadius: "50%",
-                      background: "var(--success)",
-                    }}
-                  />
-                  {"Cloud Sync Active"}
+                  {[
+                    { path: "/tailor", label: "Tailoring Workspace", icon: <IconSparkles size={16} style={{ color: "var(--primary)" }} /> },
+                    { path: "/recruiter", label: "Recruiter Workspace", icon: <IconUserCheck size={16} style={{ color: "#a855f7" }} /> },
+                    { path: "/interview", label: "Mock Interview", icon: <IconMessageSquare size={16} /> },
+                    { path: "/templates", label: "Career Templates", icon: <IconBookOpen size={16} /> },
+                  ].map((item) => (
+                    <button
+                      key={item.path}
+                      onClick={() => { navigateToRoute(item.path); setShowMoreNavMenu(false); }}
+                      className="nav-item-h"
+                      style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%", textAlign: "left", justifyContent: "flex-start" }}
+                    >
+                      {item.icon}
+                      {item.label}
+                    </button>
+                  ))}
                 </div>
-                <div
-                  style={{
-                    color: "var(--text-muted)",
-                    textOverflow: "ellipsis",
-                    overflow: "hidden",
-                    whiteSpace: "nowrap",
-                    marginBottom: "8px",
-                  }}
-                  title={user.email}
-                >
-                  {user.email}
-                </div>
-                <button
-                  onClick={async () => {
-                    (await signOutUser(firebaseConfig), setUser(null));
-                  }}
-                  className="btn btn-secondary"
-                  style={{
-                    width: "100%",
-                    padding: "6px 10px",
-                    fontSize: "11px",
-                    justifyContent: "center",
-                    gap: "6px",
-                    display: "flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <IconLogOut size={12} />
-                  {" Sign Out"}
-                </button>
-              </div>
-            ) : (
-              <div>
-                <div
-                  style={{
-                    color: "#f87171",
-                    fontWeight: "600",
-                    marginBottom: "4px",
-                  }}
-                >
-                  {"Local Storage Mode"}
-                </div>
-                <div
-                  style={{
-                    color: "var(--text-muted)",
-                    fontSize: "11px",
-                    marginBottom: "8px",
-                    lineHeight: "1.3",
-                  }}
-                >
-                  {"Connect cloud workspace to save and sync profiles."}
-                </div>
-                <button
-                  onClick={() => {
-                    setSkipAuth(!1);
-                  }}
-                  className="btn btn-primary"
-                  style={{
-                    width: "100%",
-                    padding: "6px 10px",
-                    fontSize: "11px",
-                    justifyContent: "center",
-                  }}
-                >
-                  {"Sign In / Sync Cloud"}
-                </button>
-              </div>
+              </>
             )}
           </div>
-        )}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px",
-          }}
-        >
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
           <button
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             className="btn btn-secondary"
-            style={{
-              padding: "8px 12px",
-              fontSize: "11px",
-              justifyContent: "center",
-              display: "flex",
-              gap: "8px",
-              alignItems: "center",
-            }}
+            style={{ padding: "7px", display: "flex" }}
+            title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
           >
-            {theme === "dark" ? (
-              <IconSun
-                size={14}
-                style={{
-                  color: "#ffd000",
-                }}
-              />
+            {theme === "dark" ? <IconSun size={14} style={{ color: "#ffd000" }} /> : <IconMoon size={14} style={{ color: "#7c3aed" }} />}
+          </button>
+          {firebaseConfig && (
+            user ? (
+              <button
+                onClick={async () => { (await signOutUser(firebaseConfig), setUser(null)); }}
+                className="btn btn-secondary"
+                style={{ fontSize: "11px", padding: "6px 10px", display: "flex", alignItems: "center", gap: "6px" }}
+                title={user.email}
+              >
+                <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--success)" }} />
+                {"Synced"}
+              </button>
             ) : (
-              <IconMoon
-                size={14}
-                style={{
-                  color: "#7c3aed",
-                }}
-              />
-            )}
-            {"Toggle "}
-            {theme === "dark" ? "Light" : "Dark"}
-            {" Mode"}
+              <button onClick={() => setSkipAuth(!1)} className="btn btn-secondary" style={{ fontSize: "11px", padding: "6px 10px" }}>
+                {"Sign In"}
+              </button>
+            )
+          )}
+          <button className={`nav-item-h ${activeTab === "settings" ? "active" : ""}`} onClick={() => navigateToRoute("/settings")} style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <IconSettings size={16} />
+            {"Settings"}
           </button>
-          <button
-            onClick={() => setView("landing")}
-            className="btn btn-secondary"
-            style={{
-              padding: "8px 12px",
-              fontSize: "11px",
-              justifyContent: "center",
-            }}
-          >
-            {"Back to Homepage"}
-          </button>
-          <div
-            style={{
-              fontSize: "11px",
-              color: "var(--text-muted)",
-              textAlign: "center",
-            }}
-          >
-            {"Local Sync Server: Active"}
-          </div>
         </div>
       </div>
-      <div className="main-content">
+      <AssistantPanel
+        apiBaseUrl={API_BASE_URL}
+        apiKey={apiKey}
+        activeTab={activeTab}
+        autoApplyQueue={autoApplyQueue}
+        setAutoApplyQueue={setAutoApplyQueue}
+        applications={applications}
+        setApplications={setApplications}
+        activeProfile={activeProfile}
+        onSetApplicationDefaults={setApplicationDefaultsDirect}
+        onNavigate={navigateToTab}
+        onApplyToJob={handleTriggerAutoApply}
+        open={assistantPanelOpen}
+        setOpen={setAssistantPanelOpen}
+      />
+      <div
+        className="main-content"
+        style={{ marginLeft: `${assistantPanelOpen ? 360 : 40}px`, marginTop: "60px" }}
+      >
         {showSyncToast && (
           <div className="alert alert-success">
             <IconCheck size={18} />
@@ -3817,6 +4257,69 @@ function App() {
                 </div>
               </div>
             </div>
+
+            {/* Condensed "Top job matches" -- Tsenta's Dashboard shows a
+                quick-glance slice of the same feed the Auto Apply tab
+                browses in full; the exhaustive filter bar stays on that tab
+                rather than being duplicated here. */}
+            <div style={{ marginBottom: "24px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+                <h3 style={{ margin: 0 }}>{"Top job matches"}</h3>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button onClick={() => navigateToRoute("/jobs")} className="btn btn-secondary" style={{ padding: "6px 12px", fontSize: "12px" }}>
+                    {"Browse jobs"}
+                  </button>
+                  {jobResults.length > 0 && (
+                    <button
+                      onClick={() => {
+                        // Same fix as startLiveApplyBoard: add every job to
+                        // autoApplyQueue immediately (visible in "All
+                        // applications" right away, matching Tsenta), then
+                        // run each through the real reliable pipeline.
+                        const queueItems = groupJobResults(jobResults).slice(0, 5).map((g) => buildQueueItemFromBoardJob(g.primary));
+                        setAutoApplyQueue((prev) => [...queueItems, ...prev]);
+                        queueItems.forEach((qi) => handleTriggerAutoApply(qi));
+                      }}
+                      className="btn btn-primary"
+                      style={{ padding: "6px 14px", fontSize: "12px", display: "flex", alignItems: "center", gap: "6px" }}
+                    >
+                      <IconZap size={13} />
+                      {`Apply to all ${Math.min(5, groupJobResults(jobResults).length)}`}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {searchingJobs && jobResults.length === 0 ? (
+                <div style={{ padding: "30px", textAlign: "center", color: "var(--text-muted)" }}>{"Finding your best matches..."}</div>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "14px" }}>
+                  {groupJobResults(jobResults).slice(0, 5).map((group, i) => {
+                    const D = group.primary;
+                    const bg = ["#fdf2d8", "#dcfce7", "#dbeafe", "#fef3c7", "#e9d5ff"][i % 5];
+                    return (
+                      <div key={group.key} className="glass-panel" style={{ padding: "16px", background: bg, display: "flex", flexDirection: "column", justifyContent: "space-between", minHeight: "150px" }}>
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                            <span style={{ fontSize: "11px", color: "rgba(15,23,42,0.6)" }}>{D.location}</span>
+                            {D.matchScore && (
+                              <span style={{ fontSize: "11px", fontWeight: "700", color: "rgba(15,23,42,0.75)" }}>{`${D.matchScore}% match`}</span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: "15px", fontWeight: "700", marginTop: "8px", color: "#0f172a" }}>{D.title}</div>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "12px" }}>
+                          <span style={{ fontSize: "12px", fontWeight: "600", color: "rgba(15,23,42,0.7)" }}>{D.company}</span>
+                          <button onClick={() => startLiveApplyBoard(D)} className="btn btn-primary" style={{ padding: "4px 12px", fontSize: "11.5px" }}>
+                            {"Apply"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             <div
               className="glass-panel"
               style={{
@@ -3838,7 +4341,7 @@ function App() {
                     margin: 0,
                   }}
                 >
-                  {"Application Pipeline"}
+                  {"All applications"}
                 </h3>
                 <div
                   style={{
@@ -3846,6 +4349,24 @@ function App() {
                     gap: "8px",
                   }}
                 >
+                  <button
+                    onClick={() => navigateToRoute("/tracker")}
+                    className="btn btn-secondary"
+                    style={{ padding: "6px 12px", fontSize: "12px", display: "flex", gap: "6px", alignItems: "center" }}
+                  >
+                    <IconMail size={14} />
+                    {" Open tracker"}
+                  </button>
+                  <button
+                    onClick={handleApproveAllNeedsYou}
+                    disabled={!autoApplyQueue.some((q) => q.status === "Needs You")}
+                    className="btn btn-secondary"
+                    style={{ padding: "6px 12px", fontSize: "12px", display: "flex", gap: "6px", alignItems: "center" }}
+                    title="Retries every application currently waiting on you, up to today's remaining cap"
+                  >
+                    <IconCheck size={14} />
+                    {" Approve all"}
+                  </button>
                   <button
                     onClick={() => setShowAddApplicationModal(!0)}
                     className="btn btn-primary"
@@ -3876,153 +4397,189 @@ function App() {
                   </button>
                 </div>
               </div>
-              {applications.length === 0 ? (
-                <div
-                  style={{
-                    padding: "20px",
-                    textAlign: "center",
-                    color: "var(--text-muted)",
-                  }}
-                >
-                  {
-                    "No applications tracked yet. Autofill applications via the extension or manually log them above."
-                  }
-                </div>
-              ) : (
-                <table
-                  style={{
-                    width: "100%",
-                    borderCollapse: "collapse",
-                    textAlign: "left",
-                  }}
-                >
-                  <thead>
-                    <tr
-                      style={{
-                        borderBottom: "1px solid var(--border-color)",
-                        color: "var(--text-muted)",
-                      }}
-                    >
-                      <th
+              {(() => {
+                // Attaches a display-only status that overlays "In flight"
+                // for whichever item is actively submitting right now --
+                // submittingAutoApplyId is transient UI state, not something
+                // persisted onto the item itself.
+                const withDisplayStatus = autoApplyQueue.map((item) => ({
+                  ...item,
+                  displayStatus: submittingAutoApplyId === item.id ? "In flight" : (item.status === "Needs You" ? "Needs you" : (item.status || "Ready")),
+                }));
+                const TABS = ["All", "Submitted", "In flight", "Needs you", "Failed", "Skipped"];
+                const counts = TABS.reduce((acc, tab) => {
+                  acc[tab] = tab === "All" ? withDisplayStatus.length : withDisplayStatus.filter((i) => i.displayStatus === tab).length;
+                  return acc;
+                }, {});
+                const filtered = applicationsFilterTab === "All" ? withDisplayStatus : withDisplayStatus.filter((i) => i.displayStatus === applicationsFilterTab);
+
+                return (
+                  <>
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "16px" }}>
+                      {TABS.map((tab) => (
+                        <button
+                          key={tab}
+                          onClick={() => setApplicationsFilterTab(tab)}
+                          style={{
+                            padding: "6px 14px",
+                            fontSize: "12px",
+                            fontWeight: "700",
+                            borderRadius: "20px",
+                            border: applicationsFilterTab === tab ? "1px solid var(--primary)" : "1px solid var(--border-color)",
+                            color: applicationsFilterTab === tab ? "var(--primary)" : "var(--text-muted)",
+                            background: applicationsFilterTab === tab ? "rgba(99,102,241,0.12)" : "transparent",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {`${tab} ${counts[tab]}`}
+                        </button>
+                      ))}
+                    </div>
+                    {filtered.length === 0 ? (
+                      <div
                         style={{
-                          padding: "12px",
+                          padding: "20px",
+                          textAlign: "center",
+                          color: "var(--text-muted)",
                         }}
                       >
-                        {"Company"}
-                      </th>
-                      <th
+                        {applicationsFilterTab === "All"
+                          ? "No applications tracked yet. Autofill applications via the extension or manually log them above."
+                          : `No applications in "${applicationsFilterTab}" right now.`}
+                      </div>
+                    ) : (
+                      <table
                         style={{
-                          padding: "12px",
+                          width: "100%",
+                          borderCollapse: "collapse",
+                          textAlign: "left",
                         }}
                       >
-                        {"Job Title"}
-                      </th>
-                      <th
-                        style={{
-                          padding: "12px",
-                        }}
-                      >
-                        {"Status"}
-                      </th>
-                      <th
-                        style={{
-                          padding: "12px",
-                        }}
-                      >
-                        {"Date"}
-                      </th>
-                      <th
-                        style={{
-                          padding: "12px",
-                          textAlign: "right",
-                        }}
-                      >
-                        {"Actions"}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                        {autoApplyQueue.map((item) => (
-                          <React.Fragment key={item.id}>
-                            <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-                              <td style={{ padding: "12px 10px" }}>
-                                <div style={{ fontWeight: "600", color: "#f8fafc" }}>{item.jobTitle}</div>
-                                <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>{item.company}</div>
-                              </td>
-                              <td style={{ padding: "10px" }}>
-                                <span style={{ fontSize: "11px", padding: "3px 8px", borderRadius: "6px", background: "rgba(59,130,246,0.15)", color: "#60a5fa", border: "1px solid rgba(59,130,246,0.3)" }}>
-                                  {item.ats}
-                                </span>
-                              </td>
-                              <td style={{ padding: "10px" }}>
-                                <span style={{ fontWeight: "700", color: "#4ade80" }}>{item.score}%</span>
-                              </td>
-                              <td style={{ padding: "10px" }}>
-                                {item.status === "Submitted" ? (
-                                  <span style={{ color: "#4ade80", fontSize: "12px", display: "flex", alignItems: "center", gap: "4px" }}>
-                                    {"✓ Submitted (" + (item.submittedAt || "Just now") + ")"}
+                        <thead>
+                          <tr
+                            style={{
+                              borderBottom: "1px solid var(--border-color)",
+                              color: "var(--text-muted)",
+                            }}
+                          >
+                            <th style={{ padding: "12px" }}>{"Company"}</th>
+                            <th style={{ padding: "12px" }}>{"Resume"}</th>
+                            <th style={{ padding: "12px" }}>{"Status"}</th>
+                            <th style={{ padding: "12px" }}>{"Applied"}</th>
+                            <th style={{ padding: "12px", textAlign: "right" }}>{"Actions"}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filtered.map((item) => (
+                            <React.Fragment key={item.id}>
+                              <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                                <td style={{ padding: "12px 10px" }}>
+                                  <div style={{ fontWeight: "600", color: "var(--text-main)" }}>{item.company}</div>
+                                  <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>{item.jobTitle}</div>
+                                </td>
+                                <td style={{ padding: "10px" }}>
+                                  <span style={{ fontSize: "11px", display: "flex", alignItems: "center", gap: "5px", color: item.resumeUsed ? "#4ade80" : "var(--text-muted)" }}>
+                                    <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: item.resumeUsed ? "#4ade80" : "var(--text-muted)" }} />
+                                    {item.resumeUsed ? "Ready" : "Pending"}
                                   </span>
-                                ) : (
-                                  <span style={{ color: "#fde047", fontSize: "12px" }}>{" Ready to Apply"}</span>
-                                )}
-                              </td>
-                              <td style={{ padding: "10px", textAlign: "right" }}>
-                                <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", alignItems: "center" }}>
-                                  {(item.status === "Submitted" || item.proofScreenshot) && (
-                                    <button
-                                      onClick={() => setViewingProofScreenshot(item)}
-                                      className="btn btn-secondary"
-                                      style={{ padding: "6px 12px", fontSize: "11.5px", border: "1px solid #38bdf8", color: "#38bdf8", background: "rgba(56,189,248,0.2)", fontWeight: "700" }}
-                                    >
-                                      {"🖼️ View Proof"}
-                                    </button>
+                                </td>
+                                <td style={{ padding: "10px" }}>
+                                  {item.displayStatus === "Submitted" ? (
+                                    <span style={{ color: "#4ade80", fontSize: "12px", display: "flex", alignItems: "center", gap: "4px" }}>{"● Submitted"}</span>
+                                  ) : item.displayStatus === "In flight" ? (
+                                    <span style={{ color: "#38bdf8", fontSize: "12px", display: "flex", alignItems: "center", gap: "4px" }}>{"● In flight"}</span>
+                                  ) : item.displayStatus === "Needs you" ? (
+                                    <span style={{ color: "#fb923c", fontSize: "12px", display: "flex", alignItems: "center", gap: "4px" }}>{"● Needs you"}</span>
+                                  ) : item.displayStatus === "Failed" ? (
+                                    <span style={{ color: "#f87171", fontSize: "12px", display: "flex", alignItems: "center", gap: "4px" }}>{"● Failed"}</span>
+                                  ) : item.displayStatus === "Skipped" ? (
+                                    <span style={{ color: "var(--text-muted)", fontSize: "12px", display: "flex", alignItems: "center", gap: "4px" }}>{"● Skipped"}</span>
+                                  ) : (
+                                    <span style={{ color: "#fde047", fontSize: "12px" }}>{"● Ready to Apply"}</span>
                                   )}
-                                  <button
-                                    onClick={() => window.open(item.url, '_blank')}
-                                    className="btn btn-secondary"
-                                    style={{ padding: "6px 12px", fontSize: "11.5px", border: "1px solid rgba(255,255,255,0.2)", color: "#e2e8f0" }}
-                                  >
-                                    {"🌐 Open Job Page"}
-                                  </button>
-                                  <button
-                                    onClick={() => handleTriggerAutoApply(item)}
-                                    disabled={submittingAutoApplyId === item.id}
-                                    className="btn btn-primary"
-                                    style={{ padding: "6px 14px", fontSize: "11.5px", background: "linear-gradient(135deg, #0284c7 0%, #2563eb 100%)", fontWeight: "700" }}
-                                  >
-                                    {submittingAutoApplyId === item.id ? "Processing..." : "⚡ Run Playwright Auto-Fill"}
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                            {item.proofScreenshot ? (
-                              <tr style={{ background: "rgba(2, 6, 23, 0.6)", borderBottom: "1px solid rgba(56,189,248,0.2)" }}>
-                                <td colSpan={5} style={{ padding: "12px 16px" }}>
-                                  <div style={{ display: "flex", gap: "16px", alignItems: "center", justifyContent: "space-between" }}>
-                                    <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
-                                      <span style={{ fontSize: "12px", fontWeight: "700", color: "#38bdf8" }}>{"📷 Verification Proof Screenshot:"}</span>
-                                      <span style={{ fontSize: "11.5px", color: "#94a3b8" }}>{"Candidate: " + (item.resumeUsed || "Active Resume Profile")}</span>
-                                    </div>
-                                    <button onClick={() => setViewingProofScreenshot(item)} className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: "11px", color: "#38bdf8" }}>
-                                      {"🔍 Expand Fullscreen"}
+                                </td>
+                                <td style={{ padding: "10px", fontSize: "12px", color: "var(--text-muted)" }}>
+                                  {item.submittedAt || "—"}
+                                </td>
+                                <td style={{ padding: "10px", textAlign: "right" }}>
+                                  <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", alignItems: "center" }}>
+                                    {item.status === "Submitted" && (
+                                      <button
+                                        onClick={() => setReviewingApplication(item)}
+                                        className="btn btn-secondary"
+                                        style={{ padding: "6px 12px", fontSize: "11.5px", border: "1px solid #a78bfa", color: "#a78bfa", background: "rgba(167,139,250,0.15)", fontWeight: "700" }}
+                                      >
+                                        {" Review"}
+                                      </button>
+                                    )}
+                                    {(item.status === "Submitted" || item.proofScreenshot) && (
+                                      <button
+                                        onClick={() => setViewingProofScreenshot(item)}
+                                        className="btn btn-secondary"
+                                        style={{ padding: "6px 12px", fontSize: "11.5px", border: "1px solid #38bdf8", color: "#38bdf8", background: "rgba(56,189,248,0.2)", fontWeight: "700" }}
+                                      >
+                                        {" View Proof"}
+                                      </button>
+                                    )}
+                                    {item.status !== "Submitted" && item.status !== "Skipped" && (
+                                      <button
+                                        onClick={() => setAutoApplyQueue((prev) => prev.map((q) => q.id === item.id ? { ...q, status: "Skipped" } : q))}
+                                        className="btn btn-secondary"
+                                        style={{ padding: "6px 12px", fontSize: "11.5px" }}
+                                      >
+                                        {"Skip"}
+                                      </button>
+                                    )}
+                                    <a
+                                      href={item.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="btn btn-secondary"
+                                      style={{ padding: "6px 12px", fontSize: "11.5px" }}
+                                    >
+                                      {"View Job"}
+                                    </a>
+                                    <button
+                                      onClick={() => startLiveApply(item)}
+                                      className="btn btn-primary"
+                                      style={{ padding: "6px 14px", fontSize: "11.5px", background: "linear-gradient(135deg, #10b981 0%, #059669 100%)", fontWeight: "700" }}
+                                    >
+                                      {"⚡ Apply"}
                                     </button>
-                                  </div>
-                                  <div style={{ marginTop: "10px", borderRadius: "8px", overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)", maxHeight: "200px" }}>
-                                    <img
-                                      src={item.proofScreenshot}
-                                      alt="Inline Proof"
-                                      style={{ width: "100%", height: "auto", maxHeight: "200px", objectFit: "cover", objectPosition: "top", display: "block", cursor: "pointer" }}
-                                      onClick={() => setViewingProofScreenshot(item)}
-                                    />
                                   </div>
                                 </td>
                               </tr>
-                            ) : null}
-                          </React.Fragment>
-                        ))}
-                      </tbody>
-                </table>
-              )}
+                              {item.proofScreenshot ? (
+                                <tr style={{ background: "rgba(2, 6, 23, 0.6)", borderBottom: "1px solid rgba(56,189,248,0.2)" }}>
+                                  <td colSpan={5} style={{ padding: "12px 16px" }}>
+                                    <div style={{ display: "flex", gap: "16px", alignItems: "center", justifyContent: "space-between" }}>
+                                      <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                                        <span style={{ fontSize: "12px", fontWeight: "700", color: "#38bdf8" }}>{"📷 Verification Proof Screenshot:"}</span>
+                                        <span style={{ fontSize: "11.5px", color: "#94a3b8" }}>{"Candidate: " + (item.resumeUsed || "Active Resume Profile")}</span>
+                                      </div>
+                                      <button onClick={() => setViewingProofScreenshot(item)} className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: "11px", color: "#38bdf8" }}>
+                                        {"🔍 Expand Fullscreen"}
+                                      </button>
+                                    </div>
+                                    <div style={{ marginTop: "10px", borderRadius: "8px", overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)", maxHeight: "200px" }}>
+                                      <img
+                                        src={item.proofScreenshot}
+                                        alt="Inline Proof"
+                                        style={{ width: "100%", height: "auto", maxHeight: "200px", objectFit: "cover", objectPosition: "top", display: "block", cursor: "pointer" }}
+                                        onClick={() => setViewingProofScreenshot(item)}
+                                      />
+                                    </div>
+                                  </td>
+                                </tr>
+                              ) : null}
+                            </React.Fragment>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -4035,7 +4592,22 @@ function App() {
               }}
             >
               <div>
-                <h1 className="page-title">{"Personal Profile"}</h1>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <h1 className="page-title" style={{ margin: 0 }}>{"Personal Profile"}</h1>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      fontWeight: "700",
+                      padding: "3px 10px",
+                      borderRadius: "20px",
+                      color: computeProfileCompleteness(activeProfile) >= 80 ? "var(--success)" : "#fb923c",
+                      background: computeProfileCompleteness(activeProfile) >= 80 ? "rgba(34,197,94,0.12)" : "rgba(251,146,60,0.12)",
+                      border: `1px solid ${computeProfileCompleteness(activeProfile) >= 80 ? "rgba(34,197,94,0.3)" : "rgba(251,146,60,0.3)"}`,
+                    }}
+                  >
+                    {`${computeProfileCompleteness(activeProfile)}% complete`}
+                  </span>
+                </div>
                 <div className="page-subtitle">
                   {
                     "Configure contact credentials and professional background details"
@@ -4058,6 +4630,26 @@ function App() {
               >
                 {"Save All Profiles"}
               </button>
+            </div>
+            <div style={{ display: "flex", gap: "4px", marginBottom: "16px" }}>
+              {[{ id: "resume", label: "Resume" }, { id: "profile-details", label: "Profile Details" }].map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setProfilePageSubTab(t.id)}
+                  style={{
+                    padding: "8px 18px",
+                    fontSize: "13px",
+                    fontWeight: "700",
+                    background: profilePageSubTab === t.id ? "var(--primary)" : "transparent",
+                    color: profilePageSubTab === t.id ? "#fff" : "var(--text-muted)",
+                    border: profilePageSubTab === t.id ? "none" : "1px solid var(--border-color)",
+                    borderRadius: "8px",
+                    cursor: "pointer",
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
             <div
               className="glass-panel"
@@ -4337,34 +4929,68 @@ function App() {
                 marginTop: "24px",
               }}
             >
-              <ProfileEditor
-                profile={activeProfile}
-                onEnhanceSection={handleEnhanceSection}
-                onProfileUpdate={(D) => {
-                  setProfiles((W) =>
-                    W.map((le) => {
-                      if (le.id === activeProfileId) {
-                        const Se = le.resumes || [],
-                          Ce = le.activeResumeId || "default_resume",
-                          it = Se.map((ot) =>
-                            ot.id === Ce
-                              ? {
-                                  ...ot,
-                                  ...D,
-                                }
-                              : ot,
-                          );
-                        return {
-                          ...le,
-                          ...D,
-                          resumes: it,
-                        };
-                      }
-                      return le;
-                    }),
-                  );
-                }}
-              />
+              {profilePageSubTab === "resume" ? (
+                <ResumeBuilder
+                  profile={activeProfile}
+                  apiBaseUrl={API_BASE_URL}
+                  apiKey={apiKey}
+                  jobDescription={jobDescription}
+                  setJobDescription={setJobDescription}
+                  onProfileUpdate={(D) => {
+                    setProfiles((W) =>
+                      W.map((le) => {
+                        if (le.id === activeProfileId) {
+                          const Se = le.resumes || [],
+                            Ce = le.activeResumeId || "default_resume",
+                            it = Se.map((ot) =>
+                              ot.id === Ce
+                                ? {
+                                    ...ot,
+                                    ...D,
+                                  }
+                                : ot,
+                            );
+                          return {
+                            ...le,
+                            ...D,
+                            resumes: it,
+                          };
+                        }
+                        return le;
+                      }),
+                    );
+                  }}
+                />
+              ) : (
+                <ProfileEditor
+                  profile={activeProfile}
+                  onEnhanceSection={handleEnhanceSection}
+                  onProfileUpdate={(D) => {
+                    setProfiles((W) =>
+                      W.map((le) => {
+                        if (le.id === activeProfileId) {
+                          const Se = le.resumes || [],
+                            Ce = le.activeResumeId || "default_resume",
+                            it = Se.map((ot) =>
+                              ot.id === Ce
+                                ? {
+                                    ...ot,
+                                    ...D,
+                                  }
+                                : ot,
+                            );
+                          return {
+                            ...le,
+                            ...D,
+                            resumes: it,
+                          };
+                        }
+                        return le;
+                      }),
+                    );
+                  }}
+                />
+              )}
             </div>
           </div>
         )}
@@ -4373,6 +4999,36 @@ function App() {
             <div className="page-header">
               <div>
                 <h1 className="page-title">{"Auto-Apply Feed"}</h1>
+            {/* Custom Job URL Input Bar with Side-by-Side Workspace Launcher */}
+            <div style={{ background: "rgba(15, 23, 42, 0.8)", padding: "16px 20px", borderRadius: "10px", border: "1px solid rgba(56, 189, 248, 0.3)", marginTop: "16px", marginBottom: "24px" }}>
+              <div style={{ fontSize: "13px", fontWeight: "700", color: "#38bdf8", marginBottom: "8px", display: "flex", alignItems: "center", gap: "8px" }}>
+                <span>⚡</span>
+                <span>{"ADD YOUR OWN JOB LINK"}</span>
+              </div>
+              <div style={{ display: "flex", gap: "10px" }}>
+                <input
+                  type="text"
+                  id="custom-job-url-input"
+                  placeholder="Paste any job application link here (e.g. Greenhouse, Workable, Lever, Aigo.ai)..."
+                  style={{ flex: 1, padding: "10px 14px", background: "rgba(30, 41, 59, 0.8)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "6px", color: "#f8fafc", fontSize: "13px" }}
+                />
+                <button
+                  onClick={() => {
+                    const inputEl = document.getElementById("custom-job-url-input");
+                    const urlVal = inputEl ? inputEl.value.trim() : "";
+                    if (!urlVal) { toast.error("Please paste a valid job application URL first."); return; }
+                    const newItem = buildQueueItemFromUrl(urlVal);
+                    setAutoApplyQueue((prev) => [newItem, ...prev]);
+                    toast.success(`✓ Added ${newItem.ats} job link to Auto-Apply Queue!`);
+                    if (inputEl) inputEl.value = "";
+                  }}
+                  className="btn btn-primary"
+                  style={{ padding: "10px 18px", fontSize: "13px", fontWeight: "700", background: "linear-gradient(135deg, #10b981 0%, #059669 100%)", border: "none", borderRadius: "6px", color: "#fff", cursor: "pointer" }}
+                >
+                  {"⚡ Add to Auto-Apply Queue"}
+                </button>
+              </div>
+            </div>
                 <div className="page-subtitle">
                   {
                     "Browse active remote listings and trigger one-click automated submissions"
@@ -4380,6 +5036,379 @@ function App() {
                 </div>
               </div>
             </div>
+
+            {/* Lanes + shared daily cap -- Tsenta's real Auto Apply model:
+                multiple named parallel configs all drawing from one budget,
+                rather than one flat manual queue. No subscription/tier
+                gating -- real, always-available feature per explicit choice. */}
+            <div className="glass-panel" style={{ padding: "24px", marginBottom: "24px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>{"Lanes"}</h3>
+                  <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "2px" }}>
+                    {`${autoApplyLanes.filter((l) => l.active).length} of ${autoApplyLanes.length} active`}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "12px" }}>
+                {autoApplyLanes.map((lane) => (
+                  <div
+                    key={lane.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "12px 16px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--border-color)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: "700", fontSize: "13.5px" }}>
+                        <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: lane.active ? "var(--success)" : "var(--text-muted)" }} />
+                        {lane.name}
+                      </div>
+                      <div style={{ fontSize: "11.5px", color: "var(--text-muted)", marginTop: "2px" }}>
+                        {lane.filters.role || lane.filters.location || lane.filters.degreeLevel
+                          ? [lane.filters.role, lane.filters.location, lane.filters.degreeLevel].filter(Boolean).join(" · ")
+                          : "No filters"}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <button onClick={() => runLaneNow(lane)} className="btn btn-primary" style={{ padding: "6px 14px", fontSize: "12px" }}>
+                        {"Apply now"}
+                      </button>
+                      {lane.id !== "lane-default" && (
+                        <button
+                          onClick={() => setAutoApplyLanes((prev) => prev.filter((l) => l.id !== lane.id))}
+                          className="btn btn-secondary"
+                          style={{ padding: "6px 12px", fontSize: "12px" }}
+                        >
+                          {"Remove"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <button onClick={() => setShowAddLaneModal(true)} className="btn btn-secondary" style={{ fontSize: "12.5px", padding: "8px 14px" }}>
+                {"+ Add a lane for another kind of role"}
+              </button>
+
+              <div style={{ marginTop: "20px", paddingTop: "16px", borderTop: "1px solid var(--border-color)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                  <div style={{ fontSize: "11px", fontWeight: "700", textTransform: "uppercase", color: "var(--text-muted)" }}>{"Shared daily cap"}</div>
+                  <div style={{ fontSize: "12px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "6px" }}>
+                    {`${autoApplyUsageToday.count} / `}
+                    <input
+                      type="number"
+                      min={1}
+                      value={autoApplyDailyCap}
+                      onChange={(e) => setAutoApplyDailyCap(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                      style={{ width: "48px", padding: "2px 6px", fontSize: "12px", border: "1px solid var(--border-color)", borderRadius: "4px" }}
+                    />
+                    {" / day"}
+                  </div>
+                </div>
+                <div style={{ height: "8px", borderRadius: "4px", background: "rgba(0,0,0,0.06)", overflow: "hidden" }}>
+                  <div
+                    style={{
+                      height: "100%",
+                      width: `${Math.min(100, (autoApplyUsageToday.count / autoApplyDailyCap) * 100)}%`,
+                      background: "var(--primary)",
+                    }}
+                  />
+                </div>
+                <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "6px" }}>
+                  {"Every lane draws from this one budget, best matches first. Another lane changes what gets considered, not how much gets applied to."}
+                </div>
+              </div>
+            </div>
+
+            {/* Watched Companies: background job discovery, like Tsenta's continuous monitoring */}
+            <div
+              className="glass-panel"
+              style={{ padding: "24px", marginBottom: "24px" }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "16px",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                }}
+              >
+                <div>
+                  <h3 style={{ margin: "0 0 4px 0", fontSize: "15px" }}>
+                    {"👁️ Watched Companies"}
+                  </h3>
+                  <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                    {
+                      "Add companies to watch — new postings on their Greenhouse, Lever, or Ashby job board show up below automatically."
+                    }
+                  </div>
+                </div>
+                <button
+                  onClick={handleCheckNow}
+                  className="btn btn-secondary"
+                  disabled={checkingNow || watchlist.length === 0}
+                  style={{ fontSize: "12px", padding: "8px 14px" }}
+                >
+                  {checkingNow ? "Checking..." : "🔄 Check Now"}
+                </button>
+              </div>
+
+              {!user || !user.uid ? (
+                <div
+                  style={{
+                    padding: "16px",
+                    textAlign: "center",
+                    color: "var(--text-muted)",
+                    fontSize: "12.5px",
+                  }}
+                >
+                  {"Sign in (Settings → Firebase) to watch companies for new job postings."}
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: "flex", gap: "10px", marginBottom: "14px" }}>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="Company name or career-page URL (e.g. 'stripe' or boards.greenhouse.io/stripe)"
+                      value={watchlistInput}
+                      onChange={(e) => setWatchlistInput(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && handleAddToWatchlist()}
+                    />
+                    <button
+                      onClick={handleAddToWatchlist}
+                      className="btn btn-primary"
+                      disabled={addingToWatchlist || !watchlistInput.trim()}
+                      style={{ padding: "8px 16px", fontSize: "13px", whiteSpace: "nowrap" }}
+                    >
+                      {addingToWatchlist ? "Adding..." : "+ Watch"}
+                    </button>
+                  </div>
+
+                  {watchlist.length > 0 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: "8px",
+                        marginBottom: discoveredFeed.length > 0 ? "18px" : 0,
+                      }}
+                    >
+                      {watchlist.map((c) => (
+                        <span
+                          key={c.id}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "5px 6px 5px 12px",
+                            borderRadius: "20px",
+                            fontSize: "12px",
+                            background: "rgba(56, 189, 248, 0.1)",
+                            border: "1px solid rgba(56, 189, 248, 0.25)",
+                            color: "#38bdf8",
+                          }}
+                        >
+                          {c.name}
+                          <span
+                            style={{
+                              fontSize: "9.5px",
+                              opacity: 0.7,
+                              textTransform: "uppercase",
+                            }}
+                          >
+                            {c.atsType}
+                          </span>
+                          <button
+                            onClick={() => handleRemoveFromWatchlist(c.id)}
+                            title="Stop watching"
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              width: "16px",
+                              height: "16px",
+                              padding: 0,
+                              borderRadius: "50%",
+                              border: "none",
+                              cursor: "pointer",
+                              background: "rgba(239, 68, 68, 0.15)",
+                              color: "var(--error)",
+                            }}
+                          >
+                            {"×"}
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {loadingFeed ? (
+                    <div
+                      style={{
+                        padding: "16px 0",
+                        textAlign: "center",
+                        color: "var(--text-muted)",
+                        fontSize: "12px",
+                      }}
+                    >
+                      {"Loading discovered jobs..."}
+                    </div>
+                  ) : discoveredFeed.length > 0 ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "8px",
+                        maxHeight: "420px",
+                        overflowY: "auto",
+                      }}
+                    >
+                      {discoveredFeed.map((job) => {
+                        const isNew =
+                          job.firstSeenAt &&
+                          Date.now() - new Date(job.firstSeenAt).getTime() <
+                            24 * 60 * 60 * 1000;
+                        const applyUrl =
+                          `/workspace?url=${encodeURIComponent(job.url)}` +
+                          `&title=${encodeURIComponent(job.title)}` +
+                          `&company=${encodeURIComponent(job.company)}` +
+                          `&ats=${encodeURIComponent(job.source)}` +
+                          `&jobId=${encodeURIComponent(job.id)}` +
+                          `&userId=${encodeURIComponent((user && user.uid) || "")}`;
+                        return (
+                          <div
+                            key={job.id}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              padding: "10px 14px",
+                              borderRadius: "8px",
+                              border: "1px solid var(--border-color)",
+                              gap: "12px",
+                            }}
+                          >
+                            <a
+                              href={job.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="View original posting"
+                              style={{ minWidth: 0, textDecoration: "none", color: "inherit" }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: "13px",
+                                  fontWeight: 600,
+                                  whiteSpace: "nowrap",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                {job.title}
+                              </div>
+                              <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                                {job.company}
+                                {job.location ? ` · ${job.location}` : ""}
+                                {job.department ? ` · ${job.department}` : ""}
+                              </div>
+                            </a>
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "8px",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {isNew && (
+                                <span
+                                  style={{
+                                    fontSize: "10px",
+                                    fontWeight: 700,
+                                    padding: "2px 8px",
+                                    borderRadius: "10px",
+                                    background: "rgba(34, 197, 94, 0.15)",
+                                    color: "var(--success)",
+                                  }}
+                                >
+                                  {"NEW"}
+                                </span>
+                              )}
+                              <span
+                                style={{
+                                  fontSize: "10.5px",
+                                  color: "var(--text-muted)",
+                                  padding: "2px 8px",
+                                  borderRadius: "10px",
+                                  background: "rgba(255,255,255,0.05)",
+                                }}
+                              >
+                                {job.source}
+                              </span>
+                              {job.appliedAt ? (
+                                <span
+                                  style={{
+                                    fontSize: "11px",
+                                    fontWeight: 700,
+                                    padding: "6px 10px",
+                                    borderRadius: "6px",
+                                    background: "rgba(34, 197, 94, 0.12)",
+                                    color: "var(--success)",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {"✓ Applied"}
+                                </span>
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    if (!user || !user.uid) {
+                                      alert("Please sign in to launch the auto-apply workspace.");
+                                      return;
+                                    }
+                                    window.open(applyUrl, "_blank");
+                                  }}
+                                  className="btn btn-primary"
+                                  style={{
+                                    fontSize: "11.5px",
+                                    padding: "6px 12px",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {"⚡ Apply"}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        padding: "16px 0",
+                        textAlign: "center",
+                        color: "var(--text-muted)",
+                        fontSize: "12px",
+                      }}
+                    >
+                      {watchlist.length === 0
+                        ? "Add a company above to start watching for new postings."
+                        : "No postings discovered yet — click \"Check Now\" or wait for the next scheduled check."}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
             <div
               className="glass-panel"
               style={{
@@ -4491,18 +5520,28 @@ function App() {
                   gap: "16px",
                 }}
               >
-                {jobResults.map((D) => {
+                {groupJobResults(jobResults).map((group) => {
                   var W;
+                  const D = group.primary;
+                  const hasMultiplePostings = group.postings.length > 1;
+                  const isExpanded = !!expandedJobGroupKeys[group.key];
                   return (
                     <div
                       className="glass-panel"
                       style={{
                         padding: "20px",
                         display: "flex",
+                        flexDirection: "column",
+                        gap: "14px",
+                      }}
+                      key={group.key}
+                    >
+                    <div
+                      style={{
+                        display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
                       }}
-                      key={D.id}
                     >
                       <div
                         style={{
@@ -4600,6 +5639,27 @@ function App() {
                                 </span>
                               </>
                             )}
+                            {hasMultiplePostings && (
+                              <>
+                                <span>{"•"}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedJobGroupKeys((prev) => ({ ...prev, [group.key]: !prev[group.key] }))}
+                                  style={{
+                                    background: "rgba(167,139,250,0.15)",
+                                    color: "#a78bfa",
+                                    border: "1px solid rgba(167,139,250,0.3)",
+                                    padding: "2px 8px",
+                                    borderRadius: "10px",
+                                    fontSize: "11px",
+                                    fontWeight: "700",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  {`${group.postings.length} openings ${isExpanded ? "▲" : "▼"}`}
+                                </button>
+                              </>
+                            )}
                           </div>
                           <div
                             style={{
@@ -4646,7 +5706,7 @@ function App() {
                           <IconExternalLink size={12} />
                         </a>
                         <button
-                          onClick={() => handleAutoApply(D)}
+                          onClick={() => startLiveApplyBoard(D)}
                           className="btn btn-primary"
                           style={{
                             padding: "8px 16px",
@@ -4654,12 +5714,43 @@ function App() {
                             display: "flex",
                             gap: "6px",
                             alignItems: "center",
+                            background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
+                            fontWeight: "700"
                           }}
                         >
                           <IconZap size={12} />
-                          {" One-Click Apply"}
+                          {"⚡ Apply"}
                         </button>
                       </div>
+                    </div>
+                    {hasMultiplePostings && isExpanded && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "6px", paddingTop: "4px", borderTop: "1px solid var(--border-color)" }}>
+                        {group.postings.map((posting, idx) => (
+                          <div
+                            key={posting.id || idx}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              padding: "8px 12px",
+                              borderRadius: "8px",
+                              background: "rgba(255,255,255,0.03)",
+                            }}
+                          >
+                            <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{posting.location}</span>
+                            <a
+                              href={posting.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-secondary"
+                              style={{ padding: "5px 12px", fontSize: "11.5px" }}
+                            >
+                              {"Apply"}
+                            </a>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     </div>
                   );
                 })}
@@ -5107,37 +6198,9 @@ function App() {
                         const inputEl = document.getElementById("customAutoApplyUrlInput");
                         const val = inputEl ? inputEl.value.trim() : "";
                         if (!val) { toast.error("Please enter a valid job URL."); return; }
-                        let ats = "Custom ATS";
-                        const valLower = val.toLowerCase();
-                        if (valLower.includes("greenhouse")) ats = "Greenhouse";
-                        else if (valLower.includes("lever")) ats = "Lever";
-                        else if (valLower.includes("workday")) ats = "Workday";
-                        else if (valLower.includes("workable")) ats = "Workable";
-                        else if (valLower.includes("indeed")) ats = "Indeed";
-                        
-                        let derivedTitle = "Target Position";
-                        let derivedCompany = "Target Employer";
-                        try {
-                          const parsed = new URL(val);
-                          const parts = parsed.pathname.split('/').filter(Boolean);
-                          if (parts.length > 0) {
-                            derivedCompany = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
-                            derivedTitle = parts[parts.length - 1].replace(/[-_]/g, ' ');
-                            derivedTitle = derivedTitle.charAt(0).toUpperCase() + derivedTitle.slice(1);
-                          }
-                        } catch (e) {}
-
-                        const newItem = {
-                          id: `app-${Date.now()}`,
-                          jobTitle: derivedTitle.length > 40 ? derivedTitle.slice(0, 40) + "..." : derivedTitle,
-                          company: derivedCompany,
-                          ats: ats,
-                          score: 92,
-                          status: "Ready",
-                          url: val
-                        };
+                        const newItem = buildQueueItemFromUrl(val);
                         setAutoApplyQueue((prev) => [newItem, ...prev]);
-                        toast.success(`✓ Added ${ats} job link to Auto-Apply Queue!`);
+                        toast.success(`✓ Added ${newItem.ats} job link to Auto-Apply Queue!`);
                         if (inputEl) inputEl.value = "";
                       }}
                       className="btn btn-secondary"
@@ -5217,6 +6280,15 @@ function App() {
                             </td>
                             <td style={{ padding: "10px", textAlign: "right" }}>
                               <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", alignItems: "center" }}>
+                                {item.status === "Submitted" && (
+                                  <button
+                                    onClick={() => setReviewingApplication(item)}
+                                    className="btn btn-secondary"
+                                    style={{ padding: "6px 12px", fontSize: "11.5px", border: "1px solid #a78bfa", color: "#a78bfa", background: "rgba(167,139,250,0.15)", fontWeight: "700" }}
+                                  >
+                                    {"📋 Review"}
+                                  </button>
+                                )}
                                 {(item.status === "Submitted" || item.proofScreenshot) && (
                                   <button
                                     onClick={() => setViewingProofScreenshot(item)}
@@ -5234,12 +6306,11 @@ function App() {
                                   {"🌐 Open Job in Edge"}
                                 </button>
                                 <button
-                                  onClick={() => handleTriggerAutoApply(item)}
-                                  disabled={submittingAutoApplyId === item.id}
+                                  onClick={() => window.open('/workspace?url=' + encodeURIComponent(item.url) + '&title=' + encodeURIComponent(item.jobTitle || 'Job Application') + '&company=' + encodeURIComponent(item.company || 'Company'), '_blank')}
                                   className="btn btn-primary"
                                   style={{ padding: "6px 14px", fontSize: "11.5px", background: "linear-gradient(135deg, #0284c7 0%, #2563eb 100%)", fontWeight: "700" }}
                                 >
-                                  {submittingAutoApplyId === item.id ? "Processing..." : "⚡ Run Playwright Auto-Fill"}
+                                  {"⚡ Live Side-by-Side Workspace"}
                                 </button>
                               </div>
                             </td>
@@ -5512,6 +6583,17 @@ function App() {
           </div>
         )}
 {activeTab === "recruiter" && <RecruiterWorkspace apiKey={apiKey} />}
+        {activeTab === "tracker" && (
+          <TrackerInbox
+            apiBaseUrl={API_BASE_URL}
+            user={user}
+            activeProfile={activeProfile}
+            applications={applications}
+            setApplications={setApplications}
+            onAddApplication={() => setShowAddApplicationModal(true)}
+            onExportCsv={exportApplicationsCsv}
+          />
+        )}
         {activeTab === "career-templates" && (
           <div>
             <div className="page-header">
@@ -6815,27 +7897,32 @@ function App() {
                   }}
                 >
                   <IconGlobe size={14} />
-                  {" Firebase Firestore Sync (Optional)"}
+                  {" Cloud Sync"}
                 </label>
-                <textarea
-                  className="form-control"
+                <div
                   style={{
-                    minHeight: "120px",
-                    fontFamily: "monospace",
-                    fontSize: "12px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "10px 14px",
+                    borderRadius: "8px",
+                    background: "rgba(34,197,94,0.08)",
+                    border: "1px solid rgba(34,197,94,0.2)",
                   }}
-                  placeholder={`Paste your Firebase config JSON here:
-{
-  "apiKey": "...",
-  "authDomain": "...",
-  "projectId": "...",
-  "storageBucket": "...",
-  "messagingSenderId": "...",
-  "appId": "..."
-}`}
-                  value={firebaseConfig}
-                  onChange={(D) => setFirebaseConfig(D.target.value)}
-                />
+                >
+                  <span
+                    style={{
+                      width: "8px",
+                      height: "8px",
+                      borderRadius: "50%",
+                      background: "var(--success)",
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span style={{ fontSize: "13px", color: "var(--text-primary)", fontWeight: "600" }}>
+                    {user ? "Connected" : "Sign in to enable sync"}
+                  </span>
+                </div>
                 <div
                   style={{
                     color: "var(--text-muted)",
@@ -6856,7 +7943,7 @@ function App() {
                   ) : (
                     <span>
                       {
-                        "Provide your Firebase SDK configuration to enable cloud synchronization for your candidate profiles, applications log, and active configurations."
+                        "Your candidate profiles, applications log, and active configurations sync automatically across your devices once you're signed in."
                       }
                     </span>
                   )}
@@ -6944,6 +8031,7 @@ function App() {
                     <option value="Interviewing">{"Interviewing"}</option>
                     <option value="Offer">{"Offer"}</option>
                     <option value="Rejected">{"Rejected"}</option>
+                    <option value="Ghosted">{"Ghosted"}</option>
                   </select>
                 </div>
                 <div className="form-group">
@@ -6975,6 +8063,49 @@ function App() {
                   className="btn btn-primary"
                 >
                   {"Save Application"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {showAddLaneModal && (
+          <div
+            style={{
+              position: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+              background: "rgba(0,0,0,0.85)", display: "flex", alignItems: "center",
+              justifyContent: "center", zIndex: 1100, padding: "20px",
+            }}
+          >
+            <div className="glass-panel" style={{ maxWidth: "480px", width: "100%", padding: "32px", background: "#090d16", margin: "auto" }}>
+              <h3 style={{ margin: "0 0 20px 0", borderBottom: "1px solid var(--border-color)", paddingBottom: "12px" }}>
+                {"Add a lane for another kind of role"}
+              </h3>
+              <div className="form-group">
+                <label className="form-label">{"Lane name"}</label>
+                <input type="text" className="form-control" placeholder="e.g. Data Science roles" value={newLaneName} onChange={(e) => setNewLaneName(e.target.value)} />
+              </div>
+              <div className="form-group" style={{ marginTop: "16px" }}>
+                <label className="form-label">{"Role / title"}</label>
+                <input type="text" className="form-control" placeholder="e.g. Data Scientist" value={newLaneRole} onChange={(e) => setNewLaneRole(e.target.value)} />
+              </div>
+              <div className="form-group" style={{ marginTop: "16px" }}>
+                <label className="form-label">{"Location"}</label>
+                <input type="text" className="form-control" placeholder="e.g. Remote" value={newLaneLocation} onChange={(e) => setNewLaneLocation(e.target.value)} />
+              </div>
+              <div style={{ display: "flex", gap: "12px", marginTop: "32px", justifyContent: "flex-end" }}>
+                <button onClick={() => setShowAddLaneModal(false)} className="btn btn-secondary">{"Cancel"}</button>
+                <button
+                  onClick={() => {
+                    if (!newLaneName.trim()) { toast.error("Please name this lane."); return; }
+                    setAutoApplyLanes((prev) => [
+                      ...prev,
+                      { id: `lane-${Date.now()}`, name: newLaneName.trim(), filters: { role: newLaneRole.trim(), location: newLaneLocation.trim() }, active: true },
+                    ]);
+                    (setNewLaneName(""), setNewLaneRole(""), setNewLaneLocation(""), setShowAddLaneModal(false));
+                  }}
+                  className="btn btn-primary"
+                >
+                  {"Save lane"}
                 </button>
               </div>
             </div>
@@ -7114,6 +8245,83 @@ function App() {
         loading={enhancementLoading}
         sectionName={(enhancementContext && enhancementContext.sectionName) || "Section"}
       />
+      {completeProfileRequest && (
+        <CompleteProfileModal
+          fields={completeProfileRequest.fields}
+          companyName={completeProfileRequest.companyName}
+          saving={completeProfileSaving}
+          onSave={handleCompleteProfileSave}
+          onCancel={handleCompleteProfileCancel}
+        />
+      )}
+      {reviewingApplication && (
+        <ApplicationReviewPage
+          item={reviewingApplication}
+          profiles={profiles}
+          apiBaseUrl={API_BASE_URL}
+          user={user}
+          queueIndex={autoApplyQueue.findIndex((q) => q.id === reviewingApplication.id)}
+          queueTotal={autoApplyQueue.length}
+          onPrevInQueue={() => {
+            const idx = autoApplyQueue.findIndex((q) => q.id === reviewingApplication.id);
+            if (idx > 0) setReviewingApplication(autoApplyQueue[idx - 1]);
+          }}
+          onNextInQueue={() => {
+            const idx = autoApplyQueue.findIndex((q) => q.id === reviewingApplication.id);
+            if (idx < autoApplyQueue.length - 1) setReviewingApplication(autoApplyQueue[idx + 1]);
+          }}
+          onClose={() => setReviewingApplication(null)}
+        />
+      )}
+      {liveApplyQueueItem && (
+        <LiveApplyPage
+          item={liveApplyQueueItem}
+          apiBaseUrl={API_BASE_URL}
+          apiKey={apiKey}
+          resumeData={activeProfile}
+          resumePdfBase64={activeResumePdfBase64}
+          mode={autoApplyMode}
+          resumeOptimizationLevel={activeProfile?.applicationDefaults?.resumeOptimizationLevel}
+          queueIndex={autoApplyQueue.findIndex((q) => q.id === liveApplyQueueItem.id)}
+          queueTotal={autoApplyQueue.length}
+          onPrevInQueue={() => {
+            const idx = autoApplyQueue.findIndex((q) => q.id === liveApplyQueueItem.id);
+            if (idx > 0) setLiveApplyQueueItem(autoApplyQueue[idx - 1]);
+          }}
+          onNextInQueue={() => {
+            const idx = autoApplyQueue.findIndex((q) => q.id === liveApplyQueueItem.id);
+            if (idx < autoApplyQueue.length - 1) setLiveApplyQueueItem(autoApplyQueue[idx + 1]);
+          }}
+          onClose={() => setLiveApplyQueueItem(null)}
+          onComplete={(data) => {
+            const finished = processAutoApplyResult(liveApplyQueueItem, activeProfile, data);
+            if (finished.unfilled_required_fields && finished.unfilled_required_fields.length > 0) {
+              setCompleteProfileRequest({
+                fields: finished.unfilled_required_fields,
+                companyName: liveApplyQueueItem.company,
+                retry: (updatedProfile) => runAutoApplySubmit(liveApplyQueueItem, updatedProfile),
+              });
+            } else if (finished.updatedItem?.status === "Submitted") {
+              // Mirrors the real Tsenta flow observed live: tailor -> fill
+              // -> submit -> land straight on the Form review page.
+              setReviewingApplication(finished.updatedItem);
+            }
+            setLiveApplyQueueItem(null);
+          }}
+        />
+      )}
+      {view === "dashboard" && (user || skipAuth) && activeProfile && !activeProfile.applicationDefaults?.onboardingCompleted && (
+        <OnboardingWizard
+          profile={activeProfile}
+          apiBaseUrl={API_BASE_URL}
+          apiKey={apiKey}
+          onComplete={(updatedProfile) => {
+            setProfiles((prev) => prev.map((p) => (p.id === activeProfileId ? updatedProfile : p)));
+            setAutoApplyMode(updatedProfile.applicationDefaults?.reviewBeforeSubmit === false ? "auto" : "hybrid");
+            toast.success("You're all set!");
+          }}
+        />
+      )}
     </>
   );
 }

@@ -190,17 +190,34 @@ def parse_ai_json(text):
     text = re.sub(r'"(?:[^"\\]|\\.)*"', repl, text)
     return json.loads(text)
 
-def solve_questions(api_key, resume_data, questions, job_description="", company_name=""):
+def solve_questions(api_key, resume_data, questions, job_description="", company_name="", options=None):
     """
     Answers custom job application questions using candidate resume data, job description, and AI.
     Falls back to heuristic answers if Gemini API is unavailable.
+
+    `options`, if given, is a list the same length as `questions` -- each
+    entry is either None (free-text question) or a list of the exact
+    choices available for that question (e.g. a radio group's option
+    labels: ["Yes", "No"]). For those, the model MUST return one of the
+    given strings verbatim, not a paraphrase -- the caller needs to match
+    the returned text back to a specific radio/checkbox element by exact
+    string, so "Yes, I am" instead of "Yes" would silently fail to match.
     """
+    options = options or [None] * len(questions)
     if api_key:
         try:
+            questions_block = []
+            for i, q in enumerate(questions):
+                opts = options[i] if i < len(options) else None
+                if opts:
+                    questions_block.append({"question": q, "choices": opts})
+                else:
+                    questions_block.append({"question": q, "choices": None})
+
             prompt = f"""
             You are an AI assistant that auto-fills job applications on behalf of a candidate.
             Use the candidate's resume details to answer a list of custom application questions.
-            
+
             Optional Job Details:
             - Company: {company_name}
             - Job Description: {job_description}
@@ -209,14 +226,14 @@ def solve_questions(api_key, resume_data, questions, job_description="", company
             {json.dumps(resume_data, indent=2)}
 
             Questions to Answer:
-            {json.dumps(questions, indent=2)}
+            {json.dumps(questions_block, indent=2)}
 
             Instructions:
-            1. Respond to each question in the list.
-            2. Maintain a highly professional and tailored tone.
+            1. Respond to each question in the list, in the same order.
+            2. Maintain a highly professional and tailored tone for free-text answers.
             3. Match the answers to the job description if provided.
-            4. Keep answers concise (1-2 sentences unless the question explicitly asks for a detailed description/cover letter).
-            5. For boolean or choice questions (e.g. "Do you have work authorization?"), answer with "Yes", "No", or pick the most logical option based on profile.
+            4. Keep free-text answers concise (1-2 sentences unless the question explicitly asks for a detailed description/cover letter).
+            5. If a question has a non-null "choices" list, your answer MUST be exactly one of those strings, character-for-character -- do not paraphrase, add punctuation, or invent an option not in the list. If genuinely unsure which choice applies, pick the most conservative/neutral option (e.g. "No" for a requirement/restriction question, "Prefer not to say" if offered) rather than guessing confidently.
             6. Return ONLY a valid JSON object matching this exact schema:
             {{
               "answers": [
@@ -231,6 +248,14 @@ def solve_questions(api_key, resume_data, questions, job_description="", company
             result = parse_ai_json(text)
             answers = result.get("answers", [])
             if isinstance(answers, list) and len(answers) == len(questions):
+                # For choice questions, only trust an answer that's actually
+                # one of the offered choices -- if the model paraphrased or
+                # hallucinated an option anyway despite the instruction, an
+                # empty string tells the caller "couldn't determine" rather
+                # than silently returning text that won't match any element.
+                for i, opts in enumerate(options):
+                    if opts and answers[i] not in opts:
+                        answers[i] = ""
                 return answers
         except Exception as e:
             print(f"[AI ENGINE] Gemini AI question solver fallback triggered: {e}")
@@ -238,31 +263,155 @@ def solve_questions(api_key, resume_data, questions, job_description="", company
     # Fallback Heuristic Generator for custom questions
     fallback_answers = []
     summary_text = resume_data.get("summary") or "Experienced professional with software engineering expertise."
-    for q in questions:
+    for i, q in enumerate(questions):
         ql = q.lower()
+        opts = options[i] if i < len(options) else None
+        guess = None
         if "country" in ql or "location" in ql:
-            fallback_answers.append("United States")
+            guess = "United States"
         elif "gender" in ql or "sex" in ql:
-            fallback_answers.append("Male")
+            guess = None  # self-identification -- never guess, choice or not
         elif "hispanic" in ql or "latino" in ql or "race" in ql or "ethnicity" in ql:
-            fallback_answers.append("No")
+            guess = None  # self-identification -- never guess
         elif "veteran" in ql:
-            fallback_answers.append("I am not a protected veteran")
+            guess = None  # self-identification -- never guess
         elif "disability" in ql:
-            fallback_answers.append("No, I don't have a disability")
+            guess = None  # self-identification -- never guess
         elif "hear about" in ql or "source" in ql or "how did you" in ql:
-            fallback_answers.append("LinkedIn")
+            guess = "LinkedIn"
         elif "sponsorship" in ql:
-            fallback_answers.append("No")
+            guess = "No"
         elif "authorized" in ql or "legally" in ql or "work in" in ql:
-            fallback_answers.append("Yes")
+            guess = "Yes"
         elif "experience" in ql or "years" in ql:
-            fallback_answers.append("6+ years of relevant industry experience.")
+            guess = "6+ years of relevant industry experience."
         elif "why" in ql or "interest" in ql:
-            fallback_answers.append(f"Enthusiastic about bringing core technical expertise to {company_name or 'the team'}.")
+            guess = f"Enthusiastic about bringing core technical expertise to {company_name or 'the team'}."
+
+        if opts:
+            # Choice question: only accept the guess if it's actually (case-
+            # insensitively) one of the real options, mapped back to that
+            # option's exact text -- otherwise leave it for a human, don't
+            # force a nonexistent or mismatched choice.
+            match = next((o for o in opts if guess and o.strip().lower() == guess.strip().lower()), None)
+            fallback_answers.append(match or "")
         else:
-            fallback_answers.append("N/A")
+            fallback_answers.append(guess if guess is not None else "N/A")
     return fallback_answers
+
+INBOX_MESSAGE_CATEGORIES = ["Verification", "Rejection", "Interview", "Assessment", "Reminder", "Offer", "Applied", "Other"]
+
+def classify_inbox_message(api_key, subject, body):
+    """
+    Classifies an inbound recruiter email into one of INBOX_MESSAGE_CATEGORIES
+    for the Tracker inbox. Same fallback discipline as solve_questions: a
+    real Gemini call when a key is available, a keyword heuristic when not,
+    so the Tracker inbox still sorts messages usefully even for a BYOK user
+    who hasn't (yet, or ever) configured a key.
+    """
+    if api_key:
+        try:
+            prompt = f"""
+            Classify this job-application-related email into EXACTLY ONE of these categories:
+            {json.dumps(INBOX_MESSAGE_CATEGORIES)}
+
+            Subject: {subject}
+            Body: {body[:2000]}
+
+            Return ONLY a valid JSON object matching this exact schema:
+            {{"category": "one of the categories above"}}
+            Do not wrap the output in markdown code blocks. Output raw JSON.
+            """
+            text = generate_with_gemini(api_key, prompt)
+            result = parse_ai_json(text)
+            category = result.get("category", "")
+            if category in INBOX_MESSAGE_CATEGORIES:
+                return category
+        except Exception as e:
+            print(f"[AI ENGINE] Gemini inbox classification fallback triggered: {e}")
+
+    # Keyword-heuristic fallback, checked in an order that resolves the
+    # realistic ambiguous cases sensibly (e.g. a rejection email often also
+    # contains "thank you for your interest" language that could otherwise
+    # false-match something else -- rejection/offer signals are checked
+    # before the softer "reminder"/"applied" ones).
+    text = f"{subject} {body}".lower()
+    if any(w in text for w in ["verify your email", "confirm your email", "verification code", "please verify"]):
+        return "Verification"
+    if any(w in text for w in ["unfortunately", "not moving forward", "other candidates", "not selected", "decided not to proceed", "regret to inform"]):
+        return "Rejection"
+    if any(w in text for w in ["offer letter", "pleased to offer", "congratulations", "job offer"]):
+        return "Offer"
+    if any(w in text for w in ["schedule an interview", "interview invitation", "would like to interview", "schedule a call", "phone screen"]):
+        return "Interview"
+    if any(w in text for w in ["coding challenge", "take-home", "assessment", "online test", "technical screen"]):
+        return "Assessment"
+    if any(w in text for w in ["thank you for applying", "application received", "we have received your application"]):
+        return "Applied"
+    if any(w in text for w in ["reminder", "don't forget", "upcoming"]):
+        return "Reminder"
+    return "Other"
+
+ASSISTANT_ACTION_TYPES = {
+    "navigate": "Switch the user to a different tab. params: {tab: one of 'overview'|'job-board'|'tracker'|'profile'|'settings'}",
+    "apply_to_job": "Run real auto-apply automation on one specific queued job. params: {queueItemId: string}",
+    "apply_to_matches": "Run real auto-apply automation on the top N 'Ready' queued jobs. params: {count: integer, maxCount 5}",
+    "skip_job": "Mark one queued job as Skipped (no automation runs). params: {queueItemId: string}",
+    "add_job_from_url": "Add a pasted job URL to the auto-apply queue. params: {url: string}",
+    "update_application_defaults": "Patch the candidate's saved Application Defaults (work authorization, sponsorship, etc). params: {patch: object matching the applicationDefaults shape}",
+}
+
+def generate_assistant_reply(api_key, message, conversation_history, page_context):
+    """
+    Stateless chat turn for the persistent AI Assistant panel: the caller
+    (dashboard/src/components/AssistantPanel.jsx) resends the running
+    conversation on every call -- same caller-supplied-history pattern as
+    generate_voice_interview_turn, no server-side session needed. Returns
+    {"reply": str, "actions": [{"type","params","label"}]} -- action `type`
+    is constrained to ASSISTANT_ACTION_TYPES so the frontend only ever needs
+    to handle a fixed, known set of real app operations, never arbitrary
+    AI-invented actions.
+    """
+    if api_key:
+        try:
+            history_text = "\n".join(f"{turn.get('role', 'user')}: {turn.get('text', '')}" for turn in (conversation_history or [])[-10:])
+            actions_doc = "\n".join(f"- {name}: {desc}" for name, desc in ASSISTANT_ACTION_TYPES.items())
+            prompt = f"""
+            You are the in-app assistant for a job-application tool. The user is currently on the "{page_context.get('activeTab', 'overview')}" page.
+            Context: {json.dumps(page_context)}
+
+            Conversation so far:
+            {history_text}
+
+            New user message: {message}
+
+            You may propose ZERO OR MORE actions from this exact fixed list (never invent a type not listed here):
+            {actions_doc}
+
+            Reply with a short, direct, helpful message, and only propose an action when the user's message actually calls for one (a question does not need an action).
+
+            Return ONLY a valid JSON object matching this exact schema:
+            {{"reply": "your message to the user", "actions": [{{"type": "one of the types above", "params": {{}}, "label": "short button text, e.g. 'Apply to Senior Engineer at GitLab'"}}]}}
+            Do not wrap the output in markdown code blocks. Output raw JSON.
+            """
+            text = generate_with_gemini(api_key, prompt)
+            result = parse_ai_json(text)
+            actions = [a for a in (result.get("actions") or []) if a.get("type") in ASSISTANT_ACTION_TYPES]
+            return {"reply": result.get("reply", ""), "actions": actions}
+        except Exception as e:
+            print(f"[AI ENGINE] Gemini assistant reply fallback triggered: {e}")
+
+    # Keyword-heuristic fallback for the handful of prompts the panel itself
+    # suggests by default (same fallback discipline as classify_inbox_message)
+    # -- so the assistant still does something useful without a configured key.
+    ql = (message or "").lower()
+    if "where are my application" in ql or "applications" in ql:
+        return {"reply": "Your applications live in the Tracker tab.", "actions": [{"type": "navigate", "params": {"tab": "tracker"}, "label": "Open Tracker"}]}
+    if "top match" in ql or "apply to my top" in ql:
+        return {"reply": "I can queue your top-ranked matches for auto-apply once you approve.", "actions": [{"type": "apply_to_matches", "params": {"count": 3}, "label": "Apply to top 3 matches"}]}
+    if "recommendation" in ql:
+        return {"reply": "Recommendations are ranked by how well your resume matches each posting -- check Browse Jobs for the full list.", "actions": [{"type": "navigate", "params": {"tab": "job-board"}, "label": "Open Browse Jobs"}]}
+    return {"reply": "I can help with your feed, applications, or how this app works -- try asking me something specific, or configure a Gemini API key in Settings for richer answers.", "actions": []}
 
 def generate_cover_letter(api_key, resume_data, job_description, company_name="", passcode=""):
     """
@@ -402,6 +551,37 @@ def _reconstruct_page_text(words, page_width):
         columns = [left, right] if len(left) > 5 and len(right) > 5 else [words]
     return "\n\n".join(_words_to_text(col) for col in columns if col)
 
+def _extract_pdf_link_urls(doc):
+    """
+    Many resume templates put contact links behind icon glyphs (a Font
+    Awesome-style LinkedIn/GitHub icon with no visible URL text) rather than
+    printing the URL itself -- confirmed on a real resume where the visible
+    text layer only contains icon codepoints + "LinkedIn"/"GitHub" labels,
+    with the actual URLs living solely in the PDF's hyperlink annotations.
+    Text-only extraction (and the regex/AI parsing downstream of it) never
+    sees these, so they must be pulled from the link annotations directly.
+    """
+    urls = []
+    for page in doc:
+        for link in page.get_links():
+            uri = link.get("uri")
+            if uri and uri.lower().startswith(("http://", "https://")):
+                urls.append(uri)
+                continue
+            # Some PDF export tools mis-encode an external profile URL as a
+            # "launch file" link action instead of a URI action -- confirmed
+            # real: a LinkedIn link exported as file
+            # "www.linkedin.com/in/<handle>.pdf" instead of a proper https
+            # link. Recover it if the "file" value is clearly a URL wearing
+            # a spurious .pdf extension, rather than an actual local file.
+            file_ref = link.get("file") or ""
+            if re.search(r"(linkedin\.com|github\.com)/", file_ref, re.IGNORECASE):
+                candidate = re.sub(r"\.pdf$", "", file_ref, flags=re.IGNORECASE)
+                if not candidate.lower().startswith("http"):
+                    candidate = "https://" + candidate.lstrip("/")
+                urls.append(candidate)
+    return urls
+
 def extract_pdf_text_layout_aware(pdf_bytes):
     """
     Extracts PDF text in proper reading order, including 2-column templates.
@@ -413,7 +593,16 @@ def extract_pdf_text_layout_aware(pdf_bytes):
             words = page.get_text("words")
             if words:
                 pages_text.append(_reconstruct_page_text(words, page.rect.width))
-        return "\n\n".join(t for t in pages_text if t.strip())
+        text = "\n\n".join(t for t in pages_text if t.strip())
+        link_urls = _extract_pdf_link_urls(doc)
+        if link_urls:
+            # Appended as plain text (not just returned separately) so BOTH
+            # the Gemini prompt and the no-API-key regex fallback in
+            # normalize_parsed_resume -- which only ever looks at raw_text --
+            # pick these up the same way they'd pick up a URL that was
+            # actually printed on the page.
+            text += "\n\nContact Links: " + " ".join(link_urls)
+        return text
     finally:
         doc.close()
 

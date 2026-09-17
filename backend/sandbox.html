@@ -232,6 +232,50 @@
         <input type="text" id="portfolio_url" name="portfolio_url">
       </div>
 
+      <div class="section-title">Work Experience</div>
+      <div id="experienceBlocks">
+        <div class="experience-block" style="border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:12px;">
+          <div class="row">
+            <div class="form-group">
+              <label>Company</label>
+              <input type="text" class="exp-company" name="exp_company_1">
+            </div>
+            <div class="form-group">
+              <label>Job Title</label>
+              <input type="text" class="exp-title" name="exp_title_1">
+            </div>
+          </div>
+          <div class="row">
+            <div class="form-group">
+              <label>Start Date</label>
+              <input type="text" class="exp-start" name="exp_start_1">
+            </div>
+            <div class="form-group">
+              <label>End Date</label>
+              <input type="text" class="exp-end" name="exp_end_1">
+            </div>
+          </div>
+        </div>
+      </div>
+      <button type="button" id="addExperienceBtn" style="margin-bottom:24px;">+ Add Another Experience</button>
+
+      <div class="section-title">Education</div>
+      <div id="educationBlocks">
+        <div class="education-block" style="border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:12px;">
+          <div class="row">
+            <div class="form-group">
+              <label>School / University</label>
+              <input type="text" class="edu-school" name="edu_school_1">
+            </div>
+            <div class="form-group">
+              <label>Degree</label>
+              <input type="text" class="edu-degree" name="edu_degree_1">
+            </div>
+          </div>
+        </div>
+      </div>
+      <button type="button" id="addEducationBtn" style="margin-bottom:24px;">+ Add Another Education</button>
+
       <div class="section-title">Application Questions</div>
 
       <div class="form-group">
@@ -249,8 +293,13 @@
       </div>
 
       <div class="form-group">
-        <label for="why_us">Why do you want to join Acme Corporation and work on our scaling challenges? <span class="required">*</span></label>
-        <textarea id="why_us" name="why_us" required></textarea>
+        <label for="prof_summary">Professional Summary <span class="required">*</span></label>
+        <textarea id="prof_summary" name="prof_summary" required placeholder="Should get your real profile summary"></textarea>
+      </div>
+
+      <div class="form-group">
+        <label for="why_us">Tell us about a challenge you faced and how you solved it <span class="required">*</span></label>
+        <textarea id="why_us" name="why_us" placeholder="Answer this specific question, not your general bio"></textarea>
       </div>
 
       <button type="submit">Submit Application</button>
@@ -262,6 +311,34 @@
     document.getElementById('resume').addEventListener('change', function(e) {
       const fileName = e.target.files[0] ? e.target.files[0].name : "Upload a file";
       document.getElementById('fileLabel').innerHTML = `Selected File: <strong>${fileName}</strong>`;
+    });
+
+    // Mimics a real ATS's "Add another experience/education" behavior:
+    // clicking the button clones a fresh blank block onto the page. Used to
+    // test that the extension's auto-fill only clicks this as many times as
+    // the candidate has real entries, instead of clicking it forever.
+    let expCount = 1, eduCount = 1;
+    document.getElementById('addExperienceBtn').addEventListener('click', function() {
+      expCount++;
+      const container = document.getElementById('experienceBlocks');
+      const block = container.firstElementChild.cloneNode(true);
+      block.querySelectorAll('input').forEach((el) => {
+        el.value = '';
+        el.name = el.name.replace(/_\d+$/, '_' + expCount);
+      });
+      container.appendChild(block);
+      console.log('[sandbox] Added experience block #' + expCount);
+    });
+    document.getElementById('addEducationBtn').addEventListener('click', function() {
+      eduCount++;
+      const container = document.getElementById('educationBlocks');
+      const block = container.firstElementChild.cloneNode(true);
+      block.querySelectorAll('input').forEach((el) => {
+        el.value = '';
+        el.name = el.name.replace(/_\d+$/, '_' + eduCount);
+      });
+      container.appendChild(block);
+      console.log('[sandbox] Added education block #' + eduCount);
     });
   </script>
 </body>

@@ -1,9 +1,5 @@
 import sys
-import os
 import json
-import base64
-import datetime
-from playwright.sync_api import sync_playwright
 
 input_file = sys.argv[1]
 output_file = sys.argv[2]
@@ -15,16 +11,17 @@ job_url = config.get("jobUrl", "")
 resume_data = config.get("resumeData", {})
 mode = config.get("mode", "hybrid")
 api_key = config.get("apiKey", "")
+resume_pdf_base64 = config.get("resumePdfBase64", "")
 
 print("==============================================================")
-print("🌐 LAUNCHING VISIBLE MICROSOFT EDGE ON YOUR DESKTOP SCREEN...")
+print("LAUNCHING A REAL MICROSOFT EDGE WINDOW ON YOUR DESKTOP...")
 print(f"Target URL: {job_url}")
 print("==============================================================")
 
 sys.path.append('backend')
 from automation_engine import submit_application_headless
 
-result = submit_application_headless(api_key, resume_data, job_url, mode=mode, headed=True)
+result = submit_application_headless(api_key, resume_data, job_url, mode=mode, headed=True, resume_pdf_base64=resume_pdf_base64)
 
 with open(output_file, 'w', encoding='utf-8') as f:
     json.dump(result, f, indent=2)

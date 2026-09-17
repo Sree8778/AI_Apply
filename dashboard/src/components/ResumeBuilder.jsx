@@ -24,7 +24,6 @@ const DEFAULT_SECTION_ORDER = [
   'awards'
 ];
 
-const API_BASE = 'http://localhost:5000';
 
 // --- Tiptap Editor Component ---
 const TiptapEditor = ({ value, onChange, placeholder }) => {
@@ -60,7 +59,7 @@ const TiptapEditor = ({ value, onChange, placeholder }) => {
     },
     editorProps: {
       attributes: {
-        class: 'prose prose-sm max-w-none text-white focus:outline-none min-h-[120px] p-3 rounded-md border border-white/20 bg-white/5',
+        class: 'prose prose-sm max-w-none text-slate-900 focus:outline-none min-h-[120px] p-3 rounded-md border border-slate-300 bg-slate-50',
       },
     },
     injectCSS: false,
@@ -69,7 +68,7 @@ const TiptapEditor = ({ value, onChange, placeholder }) => {
 
   if (!mounted || !editor) {
     return (
-      <div className="min-h-[120px] p-3 rounded-md border border-white/20 bg-white/5 text-white placeholder-gray-400">
+      <div className="min-h-[120px] p-3 rounded-md border border-slate-300 bg-slate-50 text-slate-900 placeholder-gray-400">
         {placeholder || 'Loading editor...'}
       </div>
     );
@@ -77,31 +76,31 @@ const TiptapEditor = ({ value, onChange, placeholder }) => {
 
   return (
     <div className="tiptap-editor-wrapper" style={{ marginTop: '4px' }}>
-      <div className="flex items-center gap-1 p-1 rounded-t-md border-t border-x border-white/20 bg-white/5 text-white">
+      <div className="flex items-center gap-1 p-1 rounded-t-md border-t border-x border-slate-300 bg-slate-50 text-slate-900">
         <button
           onClick={() => editor.chain().focus().toggleBold().run()}
-          className={editor.isActive('bold') ? 'p-1.5 rounded bg-white/20' : 'p-1.5 rounded hover:bg-white/10'}
+          className={editor.isActive('bold') ? 'p-1.5 rounded bg-slate-200' : 'p-1.5 rounded hover:bg-slate-100'}
           type="button"
         >
           <Bold size={14} />
         </button>
         <button
           onClick={() => editor.chain().focus().toggleItalic().run()}
-          className={editor.isActive('italic') ? 'p-1.5 rounded bg-white/20' : 'p-1.5 rounded hover:bg-white/10'}
+          className={editor.isActive('italic') ? 'p-1.5 rounded bg-slate-200' : 'p-1.5 rounded hover:bg-slate-100'}
           type="button"
         >
           <Italic size={14} />
         </button>
         <button
           onClick={() => editor.chain().focus().toggleBulletList().run()}
-          className={editor.isActive('bulletList') ? 'p-1.5 rounded bg-white/20' : 'p-1.5 rounded hover:bg-white/10'}
+          className={editor.isActive('bulletList') ? 'p-1.5 rounded bg-slate-200' : 'p-1.5 rounded hover:bg-slate-100'}
           type="button"
         >
           <List size={14} />
         </button>
         <button
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
-          className={editor.isActive('orderedList') ? 'p-1.5 rounded bg-white/20' : 'p-1.5 rounded hover:bg-white/10'}
+          className={editor.isActive('orderedList') ? 'p-1.5 rounded bg-slate-200' : 'p-1.5 rounded hover:bg-slate-100'}
           type="button"
         >
           <ListOrdered size={14} />
@@ -117,7 +116,7 @@ const TiptapEditor = ({ value, onChange, placeholder }) => {
             }
             editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
           }}
-          className={editor.isActive('link') ? 'p-1.5 rounded bg-white/20' : 'p-1.5 rounded hover:bg-white/10'}
+          className={editor.isActive('link') ? 'p-1.5 rounded bg-slate-200' : 'p-1.5 rounded hover:bg-slate-100'}
           type="button"
         >
           <LinkIcon size={14} />
@@ -157,19 +156,19 @@ const SkillTagInput = ({ value, onChange }) => {
   return (
     <div className="relative" style={{ marginTop: '4px' }}>
       <div
-        className="min-h-[52px] flex flex-wrap gap-1.5 items-center p-2.5 rounded-lg border border-white/20 bg-white/5 cursor-text focus-within:border-indigo-500/60 transition-colors"
+        className="min-h-[52px] flex flex-wrap gap-1.5 items-center p-2.5 rounded-lg border border-slate-300 bg-slate-50 cursor-text focus-within:border-indigo-500/60 transition-colors"
         onClick={() => inputRef.current?.focus()}
       >
         {tags.map(tag => (
           <span
             key={tag}
-            className="inline-flex items-center gap-1 bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 text-xs font-medium px-2.5 py-1 rounded-full"
+            className="inline-flex items-center gap-1 bg-indigo-500/20 border border-indigo-500/40 text-indigo-800 text-xs font-medium px-2.5 py-1 rounded-full"
           >
             {tag}
             <button
               type="button"
               onClick={e => { e.stopPropagation(); removeTag(tag); }}
-              className="hover:text-rose-400 transition-colors ml-0.5"
+              className="hover:text-rose-600 transition-colors ml-0.5"
             >
               <X size={10} strokeWidth={3} />
             </button>
@@ -183,7 +182,7 @@ const SkillTagInput = ({ value, onChange }) => {
           onFocus={() => setFocused(true)}
           onBlur={() => setTimeout(() => setFocused(false), 150)}
           placeholder={tags.length === 0 ? 'Type a skill and press Enter or comma…' : 'Add more…'}
-          className="flex-1 min-w-[120px] bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
+          className="flex-1 min-w-[120px] bg-transparent text-sm text-slate-900 placeholder-zinc-500 focus:outline-none"
         />
       </div>
     </div>
@@ -192,7 +191,7 @@ const SkillTagInput = ({ value, onChange }) => {
 
 // --- Form Group UI primitive ---
 const Label = ({ children }) => (
-  <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1 block">
+  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1 block">
     {children}
   </label>
 );
@@ -200,16 +199,16 @@ const Label = ({ children }) => (
 const Input = (props) => (
   <input 
     {...props} 
-    style={{ background: 'rgba(15,23,42,0.4)' }}
-    className="flex h-10 w-full rounded-md border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500/60 transition-colors" 
+    style={{ background: '#ffffff' }}
+    className="flex h-10 w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder-zinc-500 focus:outline-none focus:border-indigo-500/60 transition-colors" 
   />
 );
 
 const Select = ({ children, ...props }) => (
   <select 
     {...props} 
-    style={{ background: 'rgba(15,23,42,0.4)' }}
-    className="flex h-10 w-full rounded-md border border-white/10 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500/60 transition-colors"
+    style={{ background: '#ffffff' }}
+    className="flex h-10 w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-indigo-500/60 transition-colors"
   >
     {children}
   </select>
@@ -223,6 +222,7 @@ const PersonalForm = ({ data, onChange }) => (
       <div><Label>Email</Label><Input type="email" value={data.email || ''} onChange={e => onChange('email', e.target.value)} /></div>
       <div><Label>Phone</Label><Input value={data.phone || ''} onChange={e => onChange('phone', e.target.value)} /></div>
       <div><Label>Location</Label><Input value={data.location || ''} onChange={e => onChange('location', e.target.value)} /></div>
+      <div><Label>Username (optional)</Label><Input value={data.username || ''} placeholder="For ATS account creation, e.g. Workday/UKG" onChange={e => onChange('username', e.target.value)} /></div>
       <div><Label>LinkedIn URL (optional)</Label><Input value={data.linkedin || ''} placeholder="linkedin.com/in/username" onChange={e => onChange('linkedin', e.target.value)} /></div>
       <div><Label>GitHub URL (optional)</Label><Input value={data.github || ''} placeholder="github.com/username" onChange={e => onChange('github', e.target.value)} /></div>
       <div className="md:col-span-2"><Label>Website / Portfolio (optional)</Label><Input value={data.website || ''} placeholder="yoursite.com" onChange={e => onChange('website', e.target.value)} /></div>
@@ -248,7 +248,7 @@ const SummaryForm = ({ value, onChange, onOpenRewrite }) => (
       <button
         type="button"
         onClick={() => onOpenRewrite('summary', 'summary', value)}
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-500/10 border border-indigo-500/30 text-[10px] text-indigo-300 hover:bg-indigo-500/20 transition-all font-semibold uppercase tracking-wider"
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-500/10 border border-indigo-500/30 text-[10px] text-indigo-600 hover:bg-indigo-500/20 transition-all font-semibold uppercase tracking-wider"
       >
         <Sparkles size={11} /> AI Rewrite
       </button>
@@ -264,13 +264,13 @@ const SummaryForm = ({ value, onChange, onOpenRewrite }) => (
 const DynamicSection = ({ sectionKey, data, onChange, onAdd, onRemove, fields, addPayload, onOpenRewrite }) => (
   <div className="space-y-4">
     {(data || []).map((item, index) => (
-      <div key={item.id} className="p-4 border border-white/10 bg-white/[0.02] rounded-lg relative space-y-3">
+      <div key={item.id} className="p-4 border border-slate-200 bg-slate-50 rounded-lg relative space-y-3">
         <div className="absolute top-2 right-2 flex items-center gap-2">
           {onOpenRewrite && (
             <button
               type="button"
               onClick={() => onOpenRewrite(item.id, sectionKey, item.description || '')}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-500/10 border border-indigo-500/30 text-[10px] text-indigo-300 hover:bg-indigo-500/20 transition-all font-semibold uppercase tracking-wider"
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-500/10 border border-indigo-500/30 text-[10px] text-indigo-600 hover:bg-indigo-500/20 transition-all font-semibold uppercase tracking-wider"
             >
               <Sparkles size={11} /> AI Rewrite
             </button>
@@ -283,7 +283,7 @@ const DynamicSection = ({ sectionKey, data, onChange, onAdd, onRemove, fields, a
             <Trash2 size={16} />
           </button>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-7">
           {fields.map(field => {
             const colSpanClass = field.colSpan === 2 ? 'md:col-span-2' : '';
             let inputProps = {
@@ -328,7 +328,7 @@ const DynamicSection = ({ sectionKey, data, onChange, onAdd, onRemove, fields, a
     <button
       type="button"
       onClick={() => onAdd(sectionKey, addPayload)}
-      className="flex items-center justify-center gap-2 w-full py-2.5 border border-dashed border-white/20 rounded-lg text-sm text-zinc-400 hover:text-white hover:border-white/40 bg-white/[0.01] hover:bg-white/[0.03] transition-colors"
+      className="flex items-center justify-center gap-2 w-full py-2.5 border border-dashed border-slate-300 rounded-lg text-sm text-slate-500 hover:text-slate-900 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 transition-colors"
     >
       <Plus size={16} /> Add Entry
     </button>
@@ -338,7 +338,7 @@ const DynamicSection = ({ sectionKey, data, onChange, onAdd, onRemove, fields, a
 const LanguagesForm = ({ data, onChange, onAdd, onRemove }) => (
   <div className="space-y-4">
     {(data || []).map((item, index) => (
-      <div key={item.id} className="flex items-center gap-3 p-3 border border-white/10 bg-white/[0.02] rounded-lg relative">
+      <div key={item.id} className="flex items-center gap-3 p-3 border border-slate-200 bg-slate-50 rounded-lg relative">
         <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <Label>Language</Label>
@@ -363,7 +363,7 @@ const LanguagesForm = ({ data, onChange, onAdd, onRemove }) => (
     <button
       type="button"
       onClick={() => onAdd('languages', { language: '', proficiency: 'Conversational' })}
-      className="flex items-center justify-center gap-2 w-full py-2.5 border border-dashed border-white/20 rounded-lg text-sm text-zinc-400 hover:text-white hover:border-white/40 bg-white/[0.01] hover:bg-white/[0.03] transition-colors"
+      className="flex items-center justify-center gap-2 w-full py-2.5 border border-dashed border-slate-300 rounded-lg text-sm text-slate-500 hover:text-slate-900 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 transition-colors"
     >
       <Plus size={16} /> Add Language
     </button>
@@ -383,13 +383,13 @@ const ReorderSectionPanel = ({ order, onReorder, hidden, onToggleHide }) => {
 
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-bold text-zinc-300 mb-2">Section Layout Order & Visibility</h3>
+      <h3 className="text-sm font-bold text-slate-700 mb-2">Section Layout Order & Visibility</h3>
       {order.map((sec, idx) => {
         const isHidden = hidden.has(sec);
         return (
-          <div key={sec} className="flex items-center justify-between p-3 rounded-lg border border-white/10 bg-white/[0.02]">
+          <div key={sec} className="flex items-center justify-between p-3 rounded-lg border border-slate-200 bg-slate-50">
             <div className="flex items-center gap-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">{sec}</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">{sec}</span>
             </div>
             <div className="flex items-center gap-2">
               <button 
@@ -399,10 +399,10 @@ const ReorderSectionPanel = ({ order, onReorder, hidden, onToggleHide }) => {
               >
                 {isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
-              <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0} className="p-1.5 rounded bg-white/5 border border-white/10 text-white disabled:opacity-30">
+              <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0} className="p-1.5 rounded bg-slate-50 border border-slate-200 text-slate-900 disabled:opacity-30">
                 <ArrowUp size={14} />
               </button>
-              <button type="button" onClick={() => move(idx, 1)} disabled={idx === order.length - 1} className="p-1.5 rounded bg-white/5 border border-white/10 text-white disabled:opacity-30">
+              <button type="button" onClick={() => move(idx, 1)} disabled={idx === order.length - 1} className="p-1.5 rounded bg-slate-50 border border-slate-200 text-slate-900 disabled:opacity-30">
                 <ArrowDown size={14} />
               </button>
             </div>
@@ -429,7 +429,7 @@ const DesignOptionsPanel = ({ options, onChange, template, onTemplateChange }) =
               key={t}
               type="button"
               onClick={() => onTemplateChange(t)}
-              className={`py-3 rounded-lg border text-sm font-semibold capitalize transition-all ${template === t ? 'bg-indigo-500/20 border-indigo-500 text-white' : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/[0.08]'}`}
+              className={`py-3 rounded-lg border text-sm font-semibold capitalize transition-all ${template === t ? 'bg-indigo-500/20 border-indigo-500 text-slate-900' : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'}`}
             >
               {t === 'latex_academic' ? 'LaTeX Academic' : t}
             </button>
@@ -446,7 +446,7 @@ const DesignOptionsPanel = ({ options, onChange, template, onTemplateChange }) =
               type="button"
               onClick={() => onChange('accentColor', c)}
               style={{ backgroundColor: c }}
-              className={`w-8 h-8 rounded-full border-2 ${options.accentColor === c ? 'border-whiteScale shadow-lg scale-110' : 'border-transparent hover:scale-105'} transition-all`}
+              className={`w-8 h-8 rounded-full border-2 ${options.accentColor === c ? 'border-slate-900 shadow-lg scale-110' : 'border-transparent hover:scale-105'} transition-all`}
             />
           ))}
         </div>
@@ -458,8 +458,8 @@ const DesignOptionsPanel = ({ options, onChange, template, onTemplateChange }) =
           <select
             value={options.fontFamily}
             onChange={e => onChange('fontFamily', e.target.value)}
-            style={{ background: 'rgba(15,23,42,0.4)' }}
-            className="flex h-10 w-full rounded-md border border-white/10 px-3 py-2 text-sm text-white focus:outline-none"
+            style={{ background: '#ffffff' }}
+            className="flex h-10 w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none"
           >
             {fonts.map(f => <option key={f} value={f}>{f}</option>)}
           </select>
@@ -470,8 +470,8 @@ const DesignOptionsPanel = ({ options, onChange, template, onTemplateChange }) =
           <select
             value={options.fontSize}
             onChange={e => onChange('fontSize', Number(e.target.value))}
-            style={{ background: 'rgba(15,23,42,0.4)' }}
-            className="flex h-10 w-full rounded-md border border-white/10 px-3 py-2 text-sm text-white focus:outline-none"
+            style={{ background: '#ffffff' }}
+            className="flex h-10 w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none"
           >
             {sizes.map(s => <option key={s} value={s}>{s}pt</option>)}
           </select>
@@ -482,8 +482,8 @@ const DesignOptionsPanel = ({ options, onChange, template, onTemplateChange }) =
           <select
             value={options.lineSpacing}
             onChange={e => onChange('lineSpacing', Number(e.target.value))}
-            style={{ background: 'rgba(15,23,42,0.4)' }}
-            className="flex h-10 w-full rounded-md border border-white/10 px-3 py-2 text-sm text-white focus:outline-none"
+            style={{ background: '#ffffff' }}
+            className="flex h-10 w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none"
           >
             {spacing.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
@@ -509,8 +509,8 @@ const AtsOptimizerPanel = ({
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-base font-bold text-white">ATS Match & LaTeX Export</h2>
-        <p className="text-xs text-zinc-400 mt-1">
+        <h2 className="text-base font-bold text-slate-900">ATS Match & LaTeX Export</h2>
+        <p className="text-xs text-slate-500 mt-1">
           Paste (or confirm) the target job description, then analyze your match score and export a
           tailored resume — the live preview on the right stays visible the whole time.
         </p>
@@ -526,15 +526,15 @@ const AtsOptimizerPanel = ({
         {/* Step 1: Diagnose */}
         <div className="space-y-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex items-center justify-center w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-bold flex-shrink-0">1</div>
-            <h3 className="text-sm font-bold text-white">Check Your Match Score</h3>
+            <div className="flex items-center justify-center w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-600 text-xs font-bold flex-shrink-0">1</div>
+            <h3 className="text-sm font-bold text-slate-900">Check Your Match Score</h3>
           </div>
 
           <div className="form-group pl-[34px]">
-            <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1 block">Target Job Description</label>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1 block">Target Job Description</label>
             <textarea
-              className="flex min-h-[140px] w-full rounded-md border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
-              style={{ background: 'rgba(15,23,42,0.4)' }}
+              className="flex min-h-[140px] w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder-zinc-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
+              style={{ background: '#ffffff' }}
               placeholder="Paste the target job description details here..."
               value={jobDescription || ''}
               onChange={(e) => setJobDescription(e.target.value)}
@@ -574,7 +574,7 @@ const AtsOptimizerPanel = ({
                   {atsScoreData.score}%
                 </div>
                 <div>
-                  <div className="text-xs text-zinc-400">Match Grade</div>
+                  <div className="text-xs text-slate-500">Match Grade</div>
                   <div
                     className="text-sm font-bold"
                     style={{ color: atsScoreData.score >= 80 ? 'var(--success)' : atsScoreData.score >= 60 ? 'var(--warning)' : 'var(--error)' }}
@@ -585,7 +585,7 @@ const AtsOptimizerPanel = ({
               </div>
 
               <div className="space-y-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Missing Keywords</h4>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Missing Keywords</h4>
                 {atsScoreData.missingKeywords && atsScoreData.missingKeywords.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {atsScoreData.missingKeywords.map((kw, i) => (
@@ -606,16 +606,16 @@ const AtsOptimizerPanel = ({
           )}
         </div>
 
-        <div className="border-t border-white/10" />
+        <div className="border-t border-slate-200" />
 
         {/* Step 2: Fix - acts on whatever Step 1 just found */}
         <div className="space-y-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex items-center justify-center w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-bold flex-shrink-0">2</div>
-            <h3 className="text-sm font-bold text-white">Generate a Tailored Resume</h3>
+            <div className="flex items-center justify-center w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-600 text-xs font-bold flex-shrink-0">2</div>
+            <h3 className="text-sm font-bold text-slate-900">Generate a Tailored Resume</h3>
           </div>
 
-          <p className="text-xs text-zinc-400 leading-relaxed pl-[34px]">
+          <p className="text-xs text-slate-500 leading-relaxed pl-[34px]">
             {atsScoreData && atsScoreData.missingKeywords && atsScoreData.missingKeywords.length > 0
               ? `Rewrites your achievements and headers to work in the ${atsScoreData.missingKeywords.length} missing keyword${atsScoreData.missingKeywords.length === 1 ? '' : 's'} found above, then compiles a professional LaTeX resume.`
               : 'Injects tailored achievements, keywords, and headers into a professional LaTeX resume template and compiles it.'}
@@ -662,10 +662,10 @@ const AtsOptimizerPanel = ({
 
                 {showRawLatexPane && (
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400">LaTeX Source Code</label>
+                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">LaTeX Source Code</label>
                     <textarea
                       readOnly
-                      className="w-full min-h-[160px] rounded-md border border-white/10 p-3 text-xs text-indigo-200 font-mono focus:outline-none"
+                      className="w-full min-h-[160px] rounded-md border border-slate-200 p-3 text-xs text-indigo-200 font-mono focus:outline-none"
                       style={{ background: 'rgba(0,0,0,0.3)' }}
                       value={generatedLatexResume}
                     />
@@ -692,6 +692,7 @@ const translateToProfile = (resumeData) => {
       linkedin: resumeData.personal?.linkedin || '',
       github: resumeData.personal?.github || '',
       website: resumeData.personal?.website || '',
+      username: resumeData.personal?.username || '',
     },
     summary: resumeData.summary || '',
     skills: (resumeData.skills || []).flatMap(s => 
@@ -716,7 +717,17 @@ const translateToProfile = (resumeData) => {
       institution: edu.institution || '',
       degree: edu.degree || '',
       dates: edu.graduationYear || '',
-    }))
+    })),
+    // Previously dropped entirely by this function -- any edit anywhere in
+    // the builder called onProfileUpdate with an object missing these 5
+    // keys, and the resync effect below read them back as hardcoded empty
+    // arrays, silently wiping anything added to these sections within
+    // about a second of adding it.
+    certifications: (resumeData.certifications || []).map(c => ({ name: c.name || '', issuer: c.issuer || '', date: c.date || '' })),
+    publications: (resumeData.publications || []).map(p => ({ title: p.title || '', journal: p.journal || '', date: p.date || '' })),
+    languages: (resumeData.languages || []).map(l => ({ language: l.language || '', proficiency: l.proficiency || 'Conversational' })),
+    volunteer: (resumeData.volunteer || []).map(v => ({ role: v.role || '', organization: v.organization || '', dates: v.dates || '' })),
+    awards: (resumeData.awards || []).map(a => ({ title: a.title || '', issuer: a.issuer || '', date: a.date || '' })),
   };
 };
 
@@ -732,6 +743,7 @@ const translateToResumeData = (profile) => {
       linkedin: profile.personal?.linkedin || '',
       github: profile.personal?.github || '',
       website: profile.personal?.website || '',
+      username: profile.personal?.username || '',
     },
     summary: profile.summary || '',
     experience: (profile.work_history || []).map((job, idx) => ({
@@ -762,18 +774,19 @@ const translateToResumeData = (profile) => {
       date: proj.dates || '',
       description: proj.description || (proj.achievements ? `<p>${proj.achievements.join('</p><p>')}</p>` : '')
     })),
-    publications: [],
-    certifications: [],
-    languages: [],
-    volunteer: [],
-    awards: []
+    certifications: (profile.certifications || []).map((c, idx) => ({ id: c.id || `cert-${idx}-${Date.now()}`, name: c.name || '', issuer: c.issuer || '', date: c.date || '' })),
+    publications: (profile.publications || []).map((p, idx) => ({ id: p.id || `pub-${idx}-${Date.now()}`, title: p.title || '', journal: p.journal || '', date: p.date || '' })),
+    languages: (profile.languages || []).map((l, idx) => ({ id: l.id || `lang-${idx}-${Date.now()}`, language: l.language || '', proficiency: l.proficiency || 'Conversational' })),
+    volunteer: (profile.volunteer || []).map((v, idx) => ({ id: v.id || `vol-${idx}-${Date.now()}`, role: v.role || '', organization: v.organization || '', dates: v.dates || '' })),
+    awards: (profile.awards || []).map((a, idx) => ({ id: a.id || `award-${idx}-${Date.now()}`, title: a.title || '', issuer: a.issuer || '', date: a.date || '' })),
   };
 };
 
 // --- Main ResumeBuilder Component ---
-export default function ResumeBuilder({ 
-  profile, 
+export default function ResumeBuilder({
+  profile,
   onProfileUpdate,
+  apiBaseUrl,
   apiKey,
   jobDescription,
   setJobDescription,
@@ -828,7 +841,7 @@ export default function ResumeBuilder({
     }
     setRewriteState(prev => ({ ...prev, loading: true }));
     try {
-      const response = await fetch(`${API_BASE}/api/rewrite-section`, {
+      const response = await fetch(`${apiBaseUrl}/api/rewrite-section`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -910,7 +923,7 @@ export default function ResumeBuilder({
     `;
 
     try {
-      const response = await fetch(`${API_BASE}/api/generate-resume-pdf`, {
+      const response = await fetch(`${apiBaseUrl}/api/generate-resume-pdf`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -940,25 +953,59 @@ export default function ResumeBuilder({
     }
   };
 
+  // A freshly-added, still-untouched experience/project entry starts with
+  // description '<p></p>' (see addPayload below), but translateToProfile ->
+  // translateToResumeData round-trips an empty description as '' (empty
+  // achievements list, joined to nothing). Normalizing both to '' before
+  // comparing avoids treating that as a real content difference -- same
+  // class of false-positive as the skills-shell and id-churn issues above.
+  const normDesc = (d) => ((d || '').replace(/<p>\s*<\/p>/g, '').trim() ? d : '');
+
   // Safe sync from parent profile prop on external changes
   useEffect(() => {
     if (profile) {
       const converted = translateToResumeData(profile);
+      // skills previously compared with its generated `id` included -- that
+      // id is re-stamped with a fresh Date.now() on every round-trip through
+      // translateToResumeData, so this comparison was never actually equal
+      // and setResumeData(converted) fired after literally every edit
+      // anywhere in the builder, not just skills edits. Stripped here the
+      // same way experience/education/projects already were, and the 5
+      // sections that used to be silently dropped (see translateToProfile /
+      // translateToResumeData above) are now compared too, ids stripped.
       const prevCompare = {
         personal: resumeData?.personal,
         summary: resumeData?.summary,
-        experience: resumeData?.experience?.map(e => ({ jobTitle: e.jobTitle, company: e.company, dates: e.dates, description: e.description })),
+        experience: resumeData?.experience?.map(e => ({ jobTitle: e.jobTitle, company: e.company, dates: e.dates, description: normDesc(e.description) })),
         education: resumeData?.education?.map(e => ({ degree: e.degree, institution: e.institution, graduationYear: e.graduationYear })),
-        skills: resumeData?.skills,
-        projects: resumeData?.projects?.map(p => ({ title: p.title, date: p.date, description: p.description }))
+        // Empty-shell categories (just added via "Add Entry", no tags typed
+        // yet) filtered out before comparing: translateToProfile collapses
+        // all categories into one flat tag array, so a shell with no tags
+        // contributes nothing and round-trips back as if it never existed --
+        // comparing it against the reconstructed data always looked like a
+        // real difference and wiped the shell before the user could type
+        // into it. Filtering both sides the same way means only categories
+        // that actually have content are ever compared.
+        skills: resumeData?.skills?.filter(s => (s.skills_list || '').trim()).map(s => ({ category: s.category, skills_list: s.skills_list })),
+        projects: resumeData?.projects?.map(p => ({ title: p.title, date: p.date, description: normDesc(p.description) })),
+        certifications: resumeData?.certifications?.map(c => ({ name: c.name, issuer: c.issuer, date: c.date })),
+        publications: resumeData?.publications?.map(p => ({ title: p.title, journal: p.journal, date: p.date })),
+        languages: resumeData?.languages?.map(l => ({ language: l.language, proficiency: l.proficiency })),
+        volunteer: resumeData?.volunteer?.map(v => ({ role: v.role, organization: v.organization, dates: v.dates })),
+        awards: resumeData?.awards?.map(a => ({ title: a.title, issuer: a.issuer, date: a.date })),
       };
       const convertedCompare = {
         personal: converted?.personal,
         summary: converted?.summary,
-        experience: converted?.experience?.map(e => ({ jobTitle: e.jobTitle, company: e.company, dates: e.dates, description: e.description })),
+        experience: converted?.experience?.map(e => ({ jobTitle: e.jobTitle, company: e.company, dates: e.dates, description: normDesc(e.description) })),
         education: converted?.education?.map(e => ({ degree: e.degree, institution: e.institution, graduationYear: e.graduationYear })),
-        skills: converted?.skills,
-        projects: converted?.projects?.map(p => ({ title: p.title, date: p.date, description: p.description }))
+        skills: converted?.skills?.filter(s => (s.skills_list || '').trim()).map(s => ({ category: s.category, skills_list: s.skills_list })),
+        projects: converted?.projects?.map(p => ({ title: p.title, date: p.date, description: normDesc(p.description) })),
+        certifications: converted?.certifications?.map(c => ({ name: c.name, issuer: c.issuer, date: c.date })),
+        publications: converted?.publications?.map(p => ({ title: p.title, journal: p.journal, date: p.date })),
+        languages: converted?.languages?.map(l => ({ language: l.language, proficiency: l.proficiency })),
+        volunteer: converted?.volunteer?.map(v => ({ role: v.role, organization: v.organization, dates: v.dates })),
+        awards: converted?.awards?.map(a => ({ title: a.title, issuer: a.issuer, date: a.date })),
       };
 
       if (JSON.stringify(prevCompare) !== JSON.stringify(convertedCompare)) {
@@ -1499,16 +1546,16 @@ export default function ResumeBuilder({
           <button
             type="button"
             onClick={onBackToLanding}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 hover:bg-white/5 text-xs text-white transition-all"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs text-slate-900 transition-all"
           >
             <ChevronLeft size={14} /> Back
           </button>
           <div style={{ width: '1px', height: '24px', background: 'rgba(255,255,255,0.1)' }}></div>
           <div>
-            <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
               {workspaceMode === 'tailor' ? 'AI Resume Tailoring Workspace' : 'Fresh Resume Builder'}
             </h2>
-            <p className="text-[10px] text-zinc-400">
+            <p className="text-[10px] text-slate-500">
               {workspaceMode === 'tailor' ? 'Fine-tune your tailored achievements and download PDF' : 'Manage your master profile details'}
             </p>
           </div>
@@ -1563,7 +1610,7 @@ export default function ResumeBuilder({
                         background: isActive ? 'var(--primary)' : 'rgba(255,255,255,0.02)',
                         borderColor: isActive ? 'var(--primary)' : 'rgba(255,255,255,0.05)',
                       }}
-                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-white border hover:bg-white/[0.05] transition-all whitespace-nowrap xl:w-full`}
+                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-900 border hover:bg-slate-100 transition-all whitespace-nowrap xl:w-full`}
                     >
                       {section.icon}
                       <span>{section.name}</span>
@@ -1581,14 +1628,14 @@ export default function ResumeBuilder({
           {rewriteState.activeItemId && (
             <div className="absolute inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-6 rounded-xl">
               <div className="glass-panel p-6 max-w-lg w-full space-y-4">
-                <div className="flex justify-between items-center border-b border-white/10 pb-3">
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <div className="flex justify-between items-center border-b border-slate-200 pb-3">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <Sparkles size={16} className="text-indigo-400" /> Rewrite Section with AI
                   </h3>
                   <button 
                     type="button" 
                     onClick={() => setRewriteState(prev => ({ ...prev, activeItemId: null }))}
-                    className="text-zinc-400 hover:text-white"
+                    className="text-slate-500 hover:text-slate-900"
                   >
                     <X size={18} />
                   </button>
@@ -1596,7 +1643,7 @@ export default function ResumeBuilder({
 
                 <div className="space-y-1.5">
                   <Label>Original text</Label>
-                  <div className="p-3 rounded bg-white/5 border border-white/10 text-xs text-zinc-300 max-h-[100px] overflow-y-auto">
+                  <div className="p-3 rounded bg-slate-50 border border-slate-200 text-xs text-slate-700 max-h-[100px] overflow-y-auto">
                     {rewriteState.originalText || 'Empty description'}
                   </div>
                 </div>
@@ -1605,8 +1652,8 @@ export default function ResumeBuilder({
                   <Label>Custom Instruction (Optional)</Label>
                   <textarea
                     rows="3"
-                    className="flex w-full rounded-md border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
-                    style={{ background: 'rgba(15,23,42,0.4)', resize: 'none' }}
+                    className="flex w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder-zinc-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
+                    style={{ background: '#ffffff', resize: 'none' }}
                     placeholder="e.g. 'Make it sound more leadership oriented', 'Highlight Cloud migration details'..."
                     value={rewriteState.customPrompt}
                     onChange={(e) => setRewriteState(prev => ({ ...prev, customPrompt: e.target.value }))}
@@ -1803,8 +1850,8 @@ export default function ResumeBuilder({
           )}
           {activeSection === 'latex_code' && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center border-b border-white/10 pb-3">
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <div className="flex justify-between items-center border-b border-slate-200 pb-3">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <FileText size={16} /> LaTeX Source Code
                 </h3>
               </div>
@@ -1812,7 +1859,7 @@ export default function ResumeBuilder({
                 <div className="space-y-3">
                   <textarea
                     readOnly
-                    className="w-full min-h-[400px] rounded-md border border-white/10 p-3 text-xs text-indigo-200 font-mono focus:outline-none"
+                    className="w-full min-h-[400px] rounded-md border border-slate-200 p-3 text-xs text-indigo-200 font-mono focus:outline-none"
                     style={{ background: 'rgba(0,0,0,0.3)' }}
                     value={generatedLatexResume}
                   />
@@ -1842,8 +1889,8 @@ export default function ResumeBuilder({
         {activeSection !== 'latex_code' && (
           <div className="hidden lg:block w-full xl:w-[480px] flex-shrink-0">
             <div className="glass-panel p-4 flex flex-col h-[85vh]">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4 flex-shrink-0">
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-4 flex-shrink-0">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Eye size={16} /> Live Visual Preview
                 </h3>
                 <button
@@ -1874,7 +1921,7 @@ export default function ResumeBuilder({
                   <Download size={12} /> Download HTML Preview
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto rounded-lg border border-white/10 bg-white/5 p-4 max-h-[75vh]">
+              <div className="flex-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-4 max-h-[75vh]">
                 <div style={{ transform: 'scale(0.95)', transformOrigin: 'top center' }}>
                   {renderVisualPreview()}
                 </div>

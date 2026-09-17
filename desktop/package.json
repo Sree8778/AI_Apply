@@ -1,0 +1,51 @@
+{
+  "name": "ai-apply-desktop",
+  "version": "1.0.0",
+  "description": "AI-Apply Pro desktop app",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "prep-dev": "node scripts/build-resources.js --skip-python",
+    "dev": "npm run prep-dev && electron .",
+    "build-resources": "node scripts/build-resources.js",
+    "generate-icon": "python scripts/generate-icon.py",
+    "build": "node scripts/build-resources.js && electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.aiapplypro.desktop",
+    "productName": "AI-Apply Pro",
+    "directories": {
+      "output": "dist-installer"
+    },
+    "files": [
+      "main.js",
+      "build/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/dashboard-dist",
+        "to": "dashboard-dist"
+      },
+      {
+        "from": "resources/backend",
+        "to": "backend"
+      },
+      {
+        "from": "resources/python",
+        "to": "python"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

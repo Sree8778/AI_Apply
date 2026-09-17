@@ -25,7 +25,7 @@ const getBackendUrl = () => {
   if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
     return "http://localhost:5005";
   }
-  return "https://ai-apply-backend-414523842687.us-central1.run.app";
+  return "https://ai-apply-backend-6qcy7wtvma-uc.a.run.app";
 };
 
 export default function RecruiterWorkspace({ apiKey }) {
@@ -84,7 +84,7 @@ export default function RecruiterWorkspace({ apiKey }) {
       const backendUrls = [
         "http://localhost:5005",
         "http://localhost:5000",
-        "https://ai-apply-backend-414523842687.us-central1.run.app"
+        "https://ai-apply-backend-6qcy7wtvma-uc.a.run.app"
       ];
 
       for (const baseUrl of backendUrls) {
