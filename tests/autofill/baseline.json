@@ -1,0 +1,42 @@
+{
+  "ashby_linear": {
+    "correct": 16,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "ashby_ramp": {
+    "correct": 19,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "greenhouse_duolingo": {
+    "correct": 14,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "greenhouse_figma": {
+    "correct": 25,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "greenhouse_gitlab": {
+    "correct": 26,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "lever_palantir": {
+    "correct": 59,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "local_sandbox": {
+    "correct": 18,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "local_sandbox_questions": {
+    "correct": 22,
+    "wrong_fill": 0,
+    "missed": 0
+  }
+}

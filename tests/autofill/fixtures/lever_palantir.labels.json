@@ -1,0 +1,790 @@
+{
+  "source_url": "https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd/apply",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "file",
+      "name": "resume",
+      "html_id": "resume-upload-input",
+      "placeholder": "",
+      "label": "Resume/CV ✱ ATTACH RESUME/CV",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "text",
+      "name": "name",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Full name ✱",
+      "options": null,
+      "expected": [
+        "full_name"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "email",
+      "name": "email",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Email ✱",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "text",
+      "name": "phone",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Phone",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "text",
+      "name": "location",
+      "html_id": "location-input",
+      "placeholder": "",
+      "label": "Current location ✱",
+      "options": null,
+      "expected": [
+        "location"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "text",
+      "name": "org",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Current company",
+      "options": null,
+      "expected": [
+        "company"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "text",
+      "name": "urls[LinkedIn]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "LinkedIn URL",
+      "options": null,
+      "expected": [
+        "linkedin"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "text",
+      "name": "urls[GitHub]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "GitHub URL",
+      "options": null,
+      "expected": [
+        "github"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "text",
+      "name": "urls[Portfolio]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Portfolio URL",
+      "options": null,
+      "expected": [
+        "website"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "English (ENG)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f10",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Spanish (SPA)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f11",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "French (FRA)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f12",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "German (DEU)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f13",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Japanese (JPN)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f14",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Cantonese (CANT)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f15",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Mandarin (MAN)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f16",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Dutch (NLD)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f17",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Hindi (HIN)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f18",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Arabic (ARA)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f19",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Danish (DAN)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f20",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Turkish (TUR)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f21",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Portuguese (POR)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f22",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Hebrew (HEB)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f23",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Swedish (SWE)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f24",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Norwegian (NOR)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f25",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Italian (ITA)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f26",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Vietnamese (VIE)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f27",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Tagalog (TGL)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f28",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Khmer (KHM)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f29",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Hmong (HMN)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f30",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Telugu (TEL)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f31",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Bengali (BNE)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f32",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Marathi (MAR)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f33",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Urdu (URD)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f34",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Gujarati (GUJ)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f35",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Lithuanian (LIT)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f36",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Korean (KOR)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f37",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "American Sign Language (ASL)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f38",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "British Sign Language (BSL)",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f39",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Choose not to disclose",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f40",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Polish",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f41",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Other",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f42",
+      "tag": "input",
+      "type": "text",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field1]",
+      "html_id": "",
+      "placeholder": "Type your response",
+      "label": "Preferred Name | What would you like us to call you?",
+      "options": null,
+      "expected": [
+        "none",
+        "first_name"
+      ]
+    },
+    {
+      "id": "f43",
+      "tag": "input",
+      "type": "text",
+      "name": "cards[a69a985a-eae9-4c14-90fb-b5a4b891523e][field2]",
+      "html_id": "",
+      "placeholder": "Type your response",
+      "label": "Name Pronunciation | How do you pronounce your name?",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f44",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[1c719ca9-5069-4afe-9e82-39ca420e0edb][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f45",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[1c719ca9-5069-4afe-9e82-39ca420e0edb][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f46",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[1c719ca9-5069-4afe-9e82-39ca420e0edb][field1]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f47",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[1c719ca9-5069-4afe-9e82-39ca420e0edb][field1]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f48",
+      "tag": "select",
+      "type": "select-one",
+      "name": "cards[3da58b41-acf5-40a1-945e-c7f047ef8050][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "",
+      "options": [
+        "Click Here (If you encounter an issue, make sure your browser is updated and try clearing cache & cookies)",
+        "Aalborg University",
+        "Aalto University",
+        "Aarhus University",
+        "Abdullah Gul University",
+        "Abertay University"
+      ],
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f49",
+      "tag": "select",
+      "type": "select-one",
+      "name": "cards[a6197d84-549e-4a91-8bb0-6af972510013][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "",
+      "options": [
+        "Select...",
+        "Agency or Non-Palantir Recruiter",
+        "America's Job Exchange",
+        "BuiltIn",
+        "Campus Ambassador",
+        "Friend or Family"
+      ],
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f50",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "cards[ce72d538-c9ad-41f3-8e9a-618d40c82e3a][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "What has been your favorite project or proudest accomplishment? Why?",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f51",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "cards[ce72d538-c9ad-41f3-8e9a-618d40c82e3a][field1]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Why do you want to work at Palantir?",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f52",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[73796cde-fc01-4758-9002-c85155f3503d][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Yes, I consent",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f53",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[73796cde-fc01-4758-9002-c85155f3503d][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "No, I do not consent",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f54",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[a5557d1f-0fab-4dbd-9059-b8625900049a][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f55",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[a5557d1f-0fab-4dbd-9059-b8625900049a][field0]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f56",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[a5557d1f-0fab-4dbd-9059-b8625900049a][field1]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f57",
+      "tag": "input",
+      "type": "radio",
+      "name": "cards[a5557d1f-0fab-4dbd-9059-b8625900049a][field1]",
+      "html_id": "",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f58",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "comments",
+      "html_id": "additional-information",
+      "placeholder": "Add a cover letter or anything else you want to share.",
+      "label": "ADDITIONAL INFORMATION",
+      "options": null,
+      "expected": [
+        "none",
+        "cover_letter"
+      ],
+      "note": "placeholder: 'Add a cover letter or anything else you want to share.'"
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}

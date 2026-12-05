@@ -1,0 +1,292 @@
+{
+  "source_url": "file:///C:/Users/sreer/Desktop/ai-apply-assistant/backend/sandbox_questions.html",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "radio",
+      "name": "work_auth",
+      "html_id": "auth_yes",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "radio",
+      "name": "work_auth",
+      "html_id": "auth_no",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "radio",
+      "name": "sponsorship_radio",
+      "html_id": "spon_yes",
+      "placeholder": "",
+      "label": "Yes, I require sponsorship",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "radio",
+      "name": "sponsorship_radio",
+      "html_id": "spon_no",
+      "placeholder": "",
+      "label": "No, I do not require sponsorship",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "radio",
+      "name": "relocate",
+      "html_id": "reloc_yes",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "radio",
+      "name": "relocate",
+      "html_id": "reloc_no",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "radio",
+      "name": "gender",
+      "html_id": "gender_m",
+      "placeholder": "",
+      "label": "Male",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "radio",
+      "name": "gender",
+      "html_id": "gender_f",
+      "placeholder": "",
+      "label": "Female",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "radio",
+      "name": "gender",
+      "html_id": "gender_nb",
+      "placeholder": "",
+      "label": "Non-binary",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "radio",
+      "name": "gender",
+      "html_id": "gender_pn",
+      "placeholder": "",
+      "label": "Prefer not to say",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f10",
+      "tag": "input",
+      "type": "radio",
+      "name": "veteran",
+      "html_id": "vet_yes",
+      "placeholder": "",
+      "label": "I am a veteran",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f11",
+      "tag": "input",
+      "type": "radio",
+      "name": "veteran",
+      "html_id": "vet_no",
+      "placeholder": "",
+      "label": "I am not a veteran",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f12",
+      "tag": "input",
+      "type": "radio",
+      "name": "veteran",
+      "html_id": "vet_pn",
+      "placeholder": "",
+      "label": "I don't wish to answer",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f13",
+      "tag": "input",
+      "type": "radio",
+      "name": "disability",
+      "html_id": "dis_yes",
+      "placeholder": "",
+      "label": "Yes, I have a disability",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f14",
+      "tag": "input",
+      "type": "radio",
+      "name": "disability",
+      "html_id": "dis_no",
+      "placeholder": "",
+      "label": "No, I do not have a disability",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f15",
+      "tag": "input",
+      "type": "radio",
+      "name": "disability",
+      "html_id": "dis_pn",
+      "placeholder": "",
+      "label": "Prefer not to say",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f16",
+      "tag": "input",
+      "type": "radio",
+      "name": "data_consent",
+      "html_id": "consent_yes",
+      "placeholder": "",
+      "label": "Yes, I consent",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f17",
+      "tag": "input",
+      "type": "radio",
+      "name": "data_consent",
+      "html_id": "consent_no",
+      "placeholder": "",
+      "label": "No, I do not consent",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f18",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "q_relative",
+      "html_id": "q_relative",
+      "placeholder": "",
+      "label": "Are you related to anyone currently employed at Test Suite Inc? If yes, please provide their full name and relationship to them. If no, type \"no\" in the field below. *",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f19",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "q_hear",
+      "html_id": "q_hear",
+      "placeholder": "",
+      "label": "How did you hear about this opportunity?",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f20",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "q_why",
+      "html_id": "q_why",
+      "placeholder": "",
+      "label": "Why do you want to work at Test Suite Inc? *",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f21",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "q_challenge",
+      "html_id": "q_challenge",
+      "placeholder": "",
+      "label": "Describe a technical challenge you solved recently and how you approached it.",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}

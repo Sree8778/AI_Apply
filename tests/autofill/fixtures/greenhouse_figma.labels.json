@@ -1,0 +1,334 @@
+{
+  "source_url": "https://job-boards.greenhouse.io/figma/jobs/5426468004",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "first_name",
+      "placeholder": "",
+      "label": "First Name*",
+      "options": null,
+      "expected": [
+        "first_name"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "last_name",
+      "placeholder": "",
+      "label": "Last Name*",
+      "options": null,
+      "expected": [
+        "last_name"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "email",
+      "placeholder": "",
+      "label": "Email*",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "country",
+      "placeholder": "",
+      "label": "Country*",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Country*",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "search",
+      "name": "",
+      "html_id": "iti-0__search-input",
+      "placeholder": "Search",
+      "label": "Search",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "tel",
+      "name": "",
+      "html_id": "phone",
+      "placeholder": "",
+      "label": "Phone*",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "candidate-location",
+      "placeholder": "",
+      "label": "Location (City)*",
+      "options": null,
+      "expected": [
+        "location"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Location (City)*",
+      "options": null,
+      "expected": [
+        "location",
+        "none"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "resume",
+      "placeholder": "",
+      "label": "Attach",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f10",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_12497118004",
+      "placeholder": "",
+      "label": "LinkedIn Profile",
+      "options": null,
+      "expected": [
+        "linkedin"
+      ]
+    },
+    {
+      "id": "f11",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_12497119004",
+      "placeholder": "",
+      "label": "Other Website",
+      "options": null,
+      "expected": [
+        "website"
+      ]
+    },
+    {
+      "id": "f12",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "",
+      "html_id": "question_12497120004",
+      "placeholder": "",
+      "label": "Why do you want to join Figma?*",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f13",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_12497121004",
+      "placeholder": "",
+      "label": "Pronouns",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f14",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "",
+      "html_id": "question_12497122004",
+      "placeholder": "",
+      "label": "Additional Information",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f15",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_12497123004",
+      "placeholder": "",
+      "label": "From where do you intend to work? *",
+      "options": null,
+      "expected": [
+        "none",
+        "location"
+      ]
+    },
+    {
+      "id": "f16",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_12497124004",
+      "placeholder": "",
+      "label": "Preferred First Name",
+      "options": null,
+      "expected": [
+        "none",
+        "first_name"
+      ]
+    },
+    {
+      "id": "f17",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_12497125004",
+      "placeholder": "",
+      "label": "Are you authorized to work in the country for which you applied? *",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f18",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Select...",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f19",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_12497126004",
+      "placeholder": "",
+      "label": "Have you ever worked for Figma before, as an employee or a contractor/consultant? *",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f20",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Select...",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f21",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "gender",
+      "placeholder": "",
+      "label": "Gender",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f22",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "hispanic_ethnicity",
+      "placeholder": "",
+      "label": "Are you Hispanic/Latino?",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f23",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "veteran_status",
+      "placeholder": "",
+      "label": "Veteran Status",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f24",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "g-recaptcha-response",
+      "html_id": "g-recaptcha-response-100000",
+      "placeholder": "",
+      "label": "",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}

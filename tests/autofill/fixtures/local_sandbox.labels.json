@@ -1,0 +1,244 @@
+{
+  "source_url": "file:///C:/Users/sreer/Desktop/ai-apply-assistant/backend/sandbox.html",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "text",
+      "name": "first_name",
+      "html_id": "first_name",
+      "placeholder": "",
+      "label": "First Name *",
+      "options": null,
+      "expected": [
+        "first_name"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "text",
+      "name": "last_name",
+      "html_id": "last_name",
+      "placeholder": "",
+      "label": "Last Name *",
+      "options": null,
+      "expected": [
+        "last_name"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "email",
+      "name": "email",
+      "html_id": "email",
+      "placeholder": "",
+      "label": "Email Address *",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "tel",
+      "name": "phone",
+      "html_id": "phone",
+      "placeholder": "",
+      "label": "Phone Number *",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "file",
+      "name": "resume",
+      "html_id": "resume",
+      "placeholder": "",
+      "label": "Resume/CV *",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "text",
+      "name": "linkedin_url",
+      "html_id": "linkedin_url",
+      "placeholder": "",
+      "label": "LinkedIn URL",
+      "options": null,
+      "expected": [
+        "linkedin"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "text",
+      "name": "github_url",
+      "html_id": "github_url",
+      "placeholder": "",
+      "label": "GitHub URL",
+      "options": null,
+      "expected": [
+        "github"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "text",
+      "name": "portfolio_url",
+      "html_id": "portfolio_url",
+      "placeholder": "",
+      "label": "Portfolio / Personal Website",
+      "options": null,
+      "expected": [
+        "website"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "text",
+      "name": "exp_company_1",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Company",
+      "options": null,
+      "expected": [
+        "company"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "text",
+      "name": "exp_title_1",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Job Title",
+      "options": null,
+      "expected": [
+        "job_title"
+      ]
+    },
+    {
+      "id": "f10",
+      "tag": "input",
+      "type": "text",
+      "name": "exp_start_1",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Start Date",
+      "options": null,
+      "expected": [
+        "start_date"
+      ]
+    },
+    {
+      "id": "f11",
+      "tag": "input",
+      "type": "text",
+      "name": "exp_end_1",
+      "html_id": "",
+      "placeholder": "",
+      "label": "End Date",
+      "options": null,
+      "expected": [
+        "end_date"
+      ]
+    },
+    {
+      "id": "f12",
+      "tag": "input",
+      "type": "text",
+      "name": "edu_school_1",
+      "html_id": "",
+      "placeholder": "",
+      "label": "School / University",
+      "options": null,
+      "expected": [
+        "school"
+      ]
+    },
+    {
+      "id": "f13",
+      "tag": "input",
+      "type": "text",
+      "name": "edu_degree_1",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Degree",
+      "options": null,
+      "expected": [
+        "degree"
+      ]
+    },
+    {
+      "id": "f14",
+      "tag": "select",
+      "type": "select-one",
+      "name": "sponsorship",
+      "html_id": "sponsorship",
+      "placeholder": "",
+      "label": "Will you now or in the future require sponsorship for employment visa status? *",
+      "options": [
+        "Select option",
+        "Yes, I require sponsorship",
+        "No, I do not require sponsorship"
+      ],
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f15",
+      "tag": "input",
+      "type": "text",
+      "name": "yoe",
+      "html_id": "yoe",
+      "placeholder": "",
+      "label": "How many years of professional experience do you have with React and Node.js? *",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f16",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "prof_summary",
+      "html_id": "prof_summary",
+      "placeholder": "Should get your real profile summary",
+      "label": "Professional Summary *",
+      "options": null,
+      "expected": [
+        "summary"
+      ]
+    },
+    {
+      "id": "f17",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "why_us",
+      "html_id": "why_us",
+      "placeholder": "Answer this specific question, not your general bio",
+      "label": "Tell us about a challenge you faced and how you solved it *",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}

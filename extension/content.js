@@ -324,6 +324,24 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     return `${id} ${name} ${placeholder} ${labelText} ${parentText} ${fieldContainerText} ${ariaLabel}`;
   }
 
+  // Accounts on platforms other than the ATS itself -- a "username" field
+  // naming one of these is asking for that account, not the ATS login.
+  const OTHER_PLATFORM_RE = /\b(github|gitlab|bitbucket|twitter|x\.com|discord|slack|telegram|kaggle|leetcode|hackerrank|codeforces|stack ?overflow|dribbble|behance|figma|instagram|tiktok|reddit|medium|skype)\b/;
+
+  // Yes/No style questions that mention a location without asking for one.
+  const LOCATION_QUESTION_EXCLUDE_RE = /sponsor|visa|relocat|authori[sz]ed|willing|commut|travel/;
+
+  function formHasPasswordField(el) {
+    const scope = el.form || document;
+    return !!scope.querySelector('input[type="password"]');
+  }
+
+  // "https://github.com/octocat/" -> "octocat"; a bare handle passes through.
+  function githubHandle(url) {
+    const m = /github\.com\/([^\/?#\s]+)/i.exec(url || "");
+    return m ? m[1] : (url || "").replace(/^@/, "").trim();
+  }
+
   function countFieldsMatching(predicate) {
     let count = 0;
     document.querySelectorAll('input, textarea, select').forEach((el) => {
@@ -1259,12 +1277,29 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
           filledCount++;
         }
       }
+      // GitHub -- checked BEFORE the ATS-username branch below. Ashby's
+      // "Github: Please provide your GitHub username" (caught by the
+      // tests/autofill harness) otherwise matched "username" first and got
+      // the candidate's ATS LOGIN username. When the field asks for a
+      // username rather than a URL, fill the handle taken from the profile's
+      // GitHub URL.
+      else if (textKey.includes("github")) {
+        if (!el.value) {
+          const asksForHandle = textKey.includes("username") && !/\b(url|link)\b/.test(textKey);
+          setElementValue(el, asksForHandle ? githubHandle(CANDIDATE_PROFILE.github) : CANDIDATE_PROFILE.github);
+          filledCount++;
+        }
+      }
       // ATS account username -- same login/account-creation pages as the
       // password field above, but some (e.g. the real UltiPro/UKG page this
       // was built from) ask for a username distinct from email. Checked
       // after Email above, so a combined "Username or email" field already
       // matched there and gets the email instead, a reasonable default.
-      else if (textKey.includes("username") || textKey.includes("user name")) {
+      // Only on a real account form (one with a password field) and never
+      // for a username on some OTHER platform: GitLab's "What is your GitLab
+      // username?" screening question was getting the ATS login username.
+      else if ((textKey.includes("username") || textKey.includes("user name")) &&
+               formHasPasswordField(el) && !OTHER_PLATFORM_RE.test(textKey)) {
         if (!el.value && CANDIDATE_PROFILE.username) {
           setElementValue(el, CANDIDATE_PROFILE.username);
           filledCount++;
@@ -1273,10 +1308,6 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       // LinkedIn
       else if (textKey.includes("linkedin")) {
         if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.linkedin); filledCount++; }
-      }
-      // GitHub
-      else if (textKey.includes("github")) {
-        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.github); filledCount++; }
       }
       // Portfolio / personal website -- kept separate from GitHub (see the
       // applyRealProfile comment above); falls back to GitHub only if no
@@ -1295,7 +1326,11 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       // dropdown mentioning "location" in its surrounding text -- those are
       // covered by their element type here instead, which doesn't also
       // block a real free-text question phrased as a question.
-      else if ((textKey.includes("location") || textKey.includes("located") || textKey.includes("current city") || textKey.includes("city, state")) && el.tagName !== "SELECT" && el.type !== "radio" && el.type !== "checkbox") {
+      // Also excludes yes/no questions that merely MENTION a location --
+      // GitLab's "Will you ... require sponsorship for a visa to remain in
+      // your current location?" (a react-select dropdown) was getting the
+      // candidate's city typed into it.
+      else if ((textKey.includes("location") || textKey.includes("located") || textKey.includes("current city") || textKey.includes("city, state")) && !LOCATION_QUESTION_EXCLUDE_RE.test(textKey) && el.tagName !== "SELECT" && el.type !== "radio" && el.type !== "checkbox") {
         if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.location, { skipBlur: true }); filledCount++; }
       }
       // Cover Letter

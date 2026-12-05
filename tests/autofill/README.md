@@ -1,0 +1,57 @@
+# Auto-fill accuracy harness
+
+Measures how accurately `extension/content.js` fills real ATS application
+forms, and catches regressions before they reach a real application.
+
+```powershell
+backend\.venv\Scripts\python.exe tests\autofill\run.py -v        # score + list mistakes
+backend\.venv\Scripts\python.exe tests\autofill\run.py --check   # fail if worse than baseline.json
+```
+
+## How it works
+
+1. `capture.py` saves a live application form as an offline fixture
+   (`fixtures/<name>.html`: scripts stripped, CSS inlined, every field tagged
+   with `data-harness-id`) plus a draft `fixtures/<name>.labels.json`.
+2. You fill in `expected` for each field in the labels file.
+3. `run.py` opens each fixture offline in headless Chromium, injects the
+   **unmodified** `content.js` with a stubbed `chrome.runtime`, and sends an
+   `autofill` message with a sentinel profile in which every value is unique
+   (`Zfirst`, `Zcompany0`, ...). Reading each field back tells us which
+   profile attribute content.js chose, which is compared with `expected`.
+
+All network requests are blocked, so this scores the deterministic heuristic
+filler only, not the AI question answering.
+
+Outcomes per field: **correct**, **wrong_fill** (a value that is not
+acceptable: the worst case, wrong data in a real application) and **missed**
+(left empty although a profile value belonged there).
+
+## Adding a fixture
+
+```powershell
+backend\.venv\Scripts\python.exe tests\autofill\capture.py workday_acme "https://..." --click "Apply"
+```
+
+Then set `expected` on every field in the new labels file. It is a list of
+acceptable outcomes, for example `["first_name"]`, or `["none", "first_name"]`
+for "Preferred first name", where both leaving it empty and filling the first
+name are fine.
+
+Vocabulary: `first_name`, `last_name`, `full_name`, `email`, `phone`,
+`linkedin`, `github`, `website`, `location`, `username`, `password`,
+`cover_letter`, `summary`, `school`, `degree`, `company`, `job_title`,
+`start_date`, `end_date`, `checked` (a checkbox ticked), `none` (leave empty:
+screening, EEO and consent questions belong to the AI or the user).
+
+When a change legitimately improves the scores, accept them with
+`run.py --update-baseline`.
+
+## Coverage today
+
+Greenhouse (3), Lever (1), Ashby (2) and the two local sandbox pages: 199
+fields. All pass, which mainly shows the set is still too easy. The most
+valuable next fixtures are the platforms with past bugs: Workday, iCIMS,
+JazzHR, Dayforce, Rippling, Workable, Zoho Recruit, BreezyHR and Paylocity.
+
+Labels were written by Claude as a first pass; spot-check them.

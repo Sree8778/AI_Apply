@@ -1,0 +1,191 @@
+{
+  "source_url": "https://job-boards.greenhouse.io/duolingo/jobs/8851677002",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "first_name",
+      "placeholder": "",
+      "label": "First Name*",
+      "options": null,
+      "expected": [
+        "first_name"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "last_name",
+      "placeholder": "",
+      "label": "Last Name*",
+      "options": null,
+      "expected": [
+        "last_name"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "preferred_name",
+      "placeholder": "",
+      "label": "Preferred First Name",
+      "options": null,
+      "expected": [
+        "none",
+        "first_name"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "email",
+      "name": "",
+      "html_id": "email",
+      "placeholder": "",
+      "label": "Email*",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "tel",
+      "name": "",
+      "html_id": "phone",
+      "placeholder": "",
+      "label": "Phone*",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "search",
+      "name": "",
+      "html_id": "web-ui7",
+      "placeholder": "",
+      "label": "Location (city)*",
+      "options": null,
+      "expected": [
+        "location"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "search",
+      "name": "",
+      "html_id": "web-ui8",
+      "placeholder": "",
+      "label": "Location (city)*",
+      "options": null,
+      "expected": [
+        "location",
+        "none"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "resume",
+      "placeholder": "",
+      "label": "ATTACH",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "cover_letter",
+      "placeholder": "",
+      "label": "ATTACH",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_38565461002",
+      "placeholder": "",
+      "label": "Preferred First Name*",
+      "options": null,
+      "expected": [
+        "none",
+        "first_name"
+      ]
+    },
+    {
+      "id": "f10",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_38565462002",
+      "placeholder": "",
+      "label": "How do you pronounce your name? (e.g., 'An-na' or 'Ah-na')",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f11",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_38565463002",
+      "placeholder": "",
+      "label": "LinkedIn Profile",
+      "options": null,
+      "expected": [
+        "linkedin"
+      ]
+    },
+    {
+      "id": "f12",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "question_38565469002",
+      "placeholder": "",
+      "label": "If you're less than 3 years out of school, what is your undergraduate GPA?*",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f13",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "",
+      "html_id": "question_38565471002",
+      "placeholder": "",
+      "label": "How has AI changed the way you approach your work?*",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}

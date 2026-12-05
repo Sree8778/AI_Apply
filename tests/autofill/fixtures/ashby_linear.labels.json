@@ -1,0 +1,215 @@
+{
+  "source_url": "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff/application",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Autofill from resume Upload your resume here to autofill key application fields. Upload file",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "text",
+      "name": "_systemfield_name",
+      "html_id": "_systemfield_name",
+      "placeholder": "Type here...",
+      "label": "Name",
+      "options": null,
+      "expected": [
+        "full_name"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "email",
+      "name": "_systemfield_email",
+      "html_id": "_systemfield_email",
+      "placeholder": "hello@example.com...",
+      "label": "Email",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "_systemfield_resume",
+      "placeholder": "",
+      "label": "Resume",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "1ed7df4b-e6d4-484e-92c3-4a5f5e07fd0c",
+      "html_id": "1ed7df4b-e6d4-484e-92c3-4a5f5e07fd0c",
+      "placeholder": "Type here...",
+      "label": "Cover letter",
+      "options": null,
+      "expected": [
+        "cover_letter"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "text",
+      "name": "1c843a13-4fe3-43df-afcf-37a69d88591b",
+      "html_id": "1c843a13-4fe3-43df-afcf-37a69d88591b",
+      "placeholder": "Type here...",
+      "label": "Github",
+      "options": null,
+      "expected": [
+        "github"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "text",
+      "name": "ca5c9d78-ec13-4bf2-86b8-bce6ff32e45e",
+      "html_id": "ca5c9d78-ec13-4bf2-86b8-bce6ff32e45e",
+      "placeholder": "Type here...",
+      "label": "LinkedIn",
+      "options": null,
+      "expected": [
+        "linkedin"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "text",
+      "name": "2165840e-d858-4ff0-ad26-bd48832fe3a7",
+      "html_id": "2165840e-d858-4ff0-ad26-bd48832fe3a7",
+      "placeholder": "Type here...",
+      "label": "X",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "9fd0020d-14f0-47f3-b076-f31e5eaa8295",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Yes No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "text",
+      "name": "b617d074-3a16-46ec-bb02-550e30cb0e50",
+      "html_id": "b617d074-3a16-46ec-bb02-550e30cb0e50",
+      "placeholder": "Type here...",
+      "label": "What country are you based in?",
+      "options": null,
+      "expected": [
+        "none",
+        "location"
+      ]
+    },
+    {
+      "id": "f10",
+      "tag": "input",
+      "type": "text",
+      "name": "ce587bdf-31fa-4768-9e92-7741b7ad2317",
+      "html_id": "ce587bdf-31fa-4768-9e92-7741b7ad2317",
+      "placeholder": "Type here...",
+      "label": "Notice Period",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f11",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "7d3da580-9e6d-494f-a63b-0a889e0a157a",
+      "html_id": "7d3da580-9e6d-494f-a63b-0a889e0a157a",
+      "placeholder": "Type here...",
+      "label": "What would you want to work on? Tell us about the features you would want to implement in your first month.",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f12",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "e8a6b6ee-0550-4c69-85ab-05bd9b26c702",
+      "html_id": "e8a6b6ee-0550-4c69-85ab-05bd9b26c702",
+      "placeholder": "Type here...",
+      "label": "Tell us of a time you had to put your PM hat on to solve a complex product problem.",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f13",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "c4b19ee4-d084-47fa-89df-ca00e63a7721",
+      "html_id": "c4b19ee4-d084-47fa-89df-ca00e63a7721",
+      "placeholder": "Type here...",
+      "label": "What are you extremely good at? What could you teach the team?",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f14",
+      "tag": "input",
+      "type": "text",
+      "name": "018585ea-12fd-472a-bdd6-9ef643dfabdd",
+      "html_id": "018585ea-12fd-472a-bdd6-9ef643dfabdd",
+      "placeholder": "Type here...",
+      "label": "Has someone at Linear referred you for this role? If so, please include their name here:",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f15",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "g-recaptcha-response",
+      "html_id": "g-recaptcha-response-100000",
+      "placeholder": "",
+      "label": "",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}
