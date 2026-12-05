@@ -116,37 +116,71 @@ def normalize_parsed_resume(data, raw_text):
     }
 
 import json
+import os
 import re
-import google.generativeai as genai
 
-def _generate_with_gemini_content(api_key, content):
-    # A falsy api_key ('' or None) makes genai.configure() silently fall
-    # back to ambient Application Default Credentials instead of failing --
-    # confirmed real in this environment (ADC is configured for
-    # firebase_admin) as a confusing "insufficient authentication scopes"
-    # 403 instead of a clean "no key" error. Fail clearly instead.
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types as genai_types
+
+# Tried in order; a model the key can't reach (404 / not supported) falls
+# through to the next. Override with GEMINI_MODELS="model-a,model-b" without
+# a code change when Google retires or adds models. (gemini-1.5-flash and
+# gemini-pro, previously in this list, are retired.)
+DEFAULT_GEMINI_MODELS = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+
+
+def _gemini_models():
+    env = os.environ.get("GEMINI_MODELS", "")
+    return [m.strip() for m in env.split(",") if m.strip()] or DEFAULT_GEMINI_MODELS
+
+
+def _is_model_unavailable(err):
+    msg = str(err).lower()
+    return getattr(err, "code", None) == 404 or "not found" in msg or "not supported" in msg
+
+
+def _generate_with_gemini_content(api_key, content, schema=None, temperature=None):
+    """One Gemini call with model fallback, on the current google-genai SDK.
+
+    schema: optional JSON Schema dict. When given, Gemini is constrained to
+    return JSON matching it (structured output), so callers no longer need
+    to strip code fences or repair escapes from free-form text.
+    """
+    # A missing key must fail loudly: with no key, Google clients can fall
+    # back to ambient Application Default Credentials (configured here for
+    # firebase_admin), which surfaces as a confusing "insufficient
+    # authentication scopes" 403 instead of a clean "no key" error.
     if not api_key:
         raise ValueError("Gemini API Key is missing.")
-    genai.configure(api_key=api_key)
-    models = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-pro"]
+    client = genai.Client(api_key=api_key)
+    config = genai_types.GenerateContentConfig(
+        temperature=temperature,
+        response_mime_type="application/json" if schema else None,
+        response_json_schema=schema,
+    )
     last_err = None
-    for model_name in models:
+    for model_name in _gemini_models():
         try:
-            model = genai.GenerativeModel(model_name)
-            response = model.generate_content(content)
-            return response.text.strip()
-        except Exception as e:
-            if "not found" in str(e).lower() or "404" in str(e) or "not supported" in str(e).lower():
+            response = client.models.generate_content(model=model_name, contents=content, config=config)
+            return (response.text or "").strip()
+        except genai_errors.APIError as e:
+            if _is_model_unavailable(e):
                 last_err = e
                 continue
-            else:
-                raise e
+            raise
     if last_err:
         raise last_err
     raise RuntimeError("No Gemini models could be reached.")
 
-def generate_with_gemini(api_key, prompt):
-    return _generate_with_gemini_content(api_key, prompt)
+
+def generate_with_gemini(api_key, prompt, schema=None, temperature=None):
+    return _generate_with_gemini_content(api_key, prompt, schema=schema, temperature=temperature)
+
+
+def generate_json_with_gemini(api_key, prompt, schema, temperature=0):
+    """Structured output: returns the parsed object in the shape of schema."""
+    return json.loads(_generate_with_gemini_content(api_key, prompt, schema=schema, temperature=temperature))
 
 def generate_with_gemini_multimodal(api_key, prompt, file_bytes, mime_type):
     """
@@ -156,7 +190,7 @@ def generate_with_gemini_multimodal(api_key, prompt, file_bytes, mime_type):
     pre-extracted text.
     """
     return _generate_with_gemini_content(
-        api_key, [prompt, {"mime_type": mime_type, "data": file_bytes}]
+        api_key, [prompt, genai_types.Part.from_bytes(data=file_bytes, mime_type=mime_type)]
     )
 
 def parse_ai_json(text):

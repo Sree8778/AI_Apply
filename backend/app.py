@@ -1148,12 +1148,9 @@ def api_recruiter_generate_outreach():
 
     if api_key:
         try:
-            import google.generativeai as genai
-            genai.configure(api_key=api_key)
-            model = genai.GenerativeModel("gemini-1.5-flash")
+            from ai_engine import generate_with_gemini
             prompt = f"Write a professional, personalized recruiter outreach email/LinkedIn message to candidate {cand_name} for the role of {role} at {company_name}. Candidate background: {cand_title}, skilled in {cand_skills}. Keep it concise, engaging, and professional."
-            res = model.generate_content(prompt)
-            outreach_text = res.text.strip()
+            outreach_text = generate_with_gemini(api_key, prompt)
             return jsonify({"outreachMessage": outreach_text}), 200
         except Exception as e:
             print(f"[Outreach Generator] Gemini API error: {e}")
