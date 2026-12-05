@@ -454,3 +454,76 @@ const profileInfo = document.getElementById('profileInfo');
       });
     };
   }
+
+  // "Save this form as a test case": downloads the current page's form as a
+  // harness fixture bundle (import it with tests/autofill/import_capture.py).
+  // content.js strips every field value; here, any of the user's own profile
+  // strings still in the page text (a "Signed in as ..." header, a prefilled
+  // summary) are redacted too. Nothing is uploaded: the file is only saved.
+  function profileStrings(profile) {
+    const out = new Set();
+    const add = (v) => {
+      if (typeof v !== 'string') return;
+      const s = v.trim();
+      if (s.length >= 3) out.add(s);
+      if (s.includes('@')) add(s.split('@')[0]);
+      if (/\s/.test(s) && s.length <= 60) s.split(/\s+/).forEach((w) => { if (w.length >= 3) out.add(w); });
+      const digits = s.replace(/\D/g, '');
+      if (digits.length >= 7) out.add(digits);
+    };
+    const p = profile || {};
+    Object.values(p.personal || {}).forEach(add);
+    (p.work_history || []).forEach((w) => { add(w.company); add(w.role); });
+    (p.education || []).forEach((e) => { add(e.institution); add(e.degree); });
+    add(p.summary);
+    // Longest first, so "Jane Doe" is replaced before "Jane".
+    return [...out].sort((a, b) => b.length - a.length);
+  }
+
+  function redact(text, secrets) {
+    let t = text || '';
+    for (const s of secrets) {
+      const re = new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      t = t.replace(re, '[redacted]');
+    }
+    return t;
+  }
+
+  const captureFormBtn = document.getElementById('captureFormBtn');
+  if (captureFormBtn) {
+    captureFormBtn.onclick = () => {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        if (!tabs || !tabs.length) return;
+        chrome.scripting.executeScript({
+          target: { tabId: tabs[0].id, allFrames: true },
+          func: () => (window.__ezmatchCaptureForm ? window.__ezmatchCaptureForm() : null),
+        }, (results) => {
+          if (chrome.runtime.lastError) {
+            log(`Could not read this page: ${chrome.runtime.lastError.message}`, 'error');
+            return;
+          }
+          const snaps = (results || []).map((r) => r && r.result).filter(Boolean);
+          if (!snaps.length) {
+            log('No form fields found on this page (or the extension was loaded after the page: refresh and try again).', 'warn');
+            return;
+          }
+          const snap = snaps.sort((a, b) => b.fields.length - a.fields.length)[0];
+          const secrets = profileStrings(cachedProfile);
+          snap.html = redact(snap.html, secrets);
+          snap.title = redact(snap.title, secrets);
+          snap.fields.forEach((f) => {
+            f.label = redact(f.label, secrets);
+            f.placeholder = redact(f.placeholder, secrets);
+          });
+          const host = new URL(snap.source_url).hostname.replace(/^www\./, '').replace(/[^a-z0-9]+/gi, '_');
+          const blob = new Blob([JSON.stringify(snap)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `ezmatch_form_${host}.json`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+          log(`Saved ${snap.fields.length} fields${snap.in_iframe ? ' (from an embedded frame)' : ''} as ${a.download}. Field values were stripped and your profile details redacted; open the file to check before sharing it.`, 'success');
+        });
+      });
+    };
+  }

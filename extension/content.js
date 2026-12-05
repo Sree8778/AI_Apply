@@ -2309,6 +2309,107 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     return snapshot;
   }
 
+  // "Save this form as a test case": snapshots this frame's application form
+  // in the auto-fill harness's fixture format (tests/autofill), for forms the
+  // harness cannot reach on its own (behind a login or a CAPTCHA). Called by
+  // the popup in every frame; the frame with the most fields wins.
+  //
+  // Never carries what the user typed: every value/checked/selected attribute
+  // and all textarea text are stripped from the copy (the popup additionally
+  // redacts the user's own profile strings from the page text). Scripts,
+  // iframes, event handlers and image URLs are dropped. The live page is
+  // only touched to set and then remove data-harness-id tags.
+  function captureFormSnapshot() {
+    const visibleText = (n) => ((n && n.innerText) || "").replace(/\s+/g, " ").trim();
+    const fields = deepQueryAll("input, textarea, select").filter(
+      (el) => !["hidden", "submit", "button", "image", "reset"].includes(el.type)
+    );
+    if (!fields.some(isRendered)) return null;
+
+    const described = fields.map((el, i) => {
+      const hid = "f" + i;
+      el.setAttribute("data-harness-id", hid);
+      let label = el.labels && el.labels[0] ? visibleText(el.labels[0]) : "";
+      if (!label) label = el.getAttribute("aria-label") || "";
+      for (let n = composedParent(el), k = 0; !label && n && k < 5; n = composedParent(n), k++) {
+        const t = visibleText(n);
+        if (t.length >= 2 && t.length <= 200) label = t;
+      }
+      return {
+        id: hid,
+        tag: el.tagName.toLowerCase(),
+        type: el.type || "",
+        name: el.name || "",
+        html_id: el.id || "",
+        placeholder: el.placeholder || "",
+        label: label.slice(0, 200),
+        options: el.tagName === "SELECT"
+          ? Array.from(el.options).slice(0, 6).map((o) => o.text.trim())
+          : undefined,
+        expected: null,
+      };
+    });
+
+    let html;
+    try {
+      html = document.documentElement.getHTML({ shadowRoots: openShadowRoots() });
+    } finally {
+      fields.forEach((el) => el.removeAttribute("data-harness-id"));
+    }
+
+    // Same-origin stylesheets only; cross-origin ones throw on cssRules.
+    let css = "";
+    const sheets = [...document.styleSheets];
+    openShadowRoots().forEach((r) => sheets.push(...(r.adoptedStyleSheets || [])));
+    for (const sheet of sheets) {
+      try {
+        for (const rule of sheet.cssRules) css += rule.cssText + "\n";
+      } catch (e) { /* cross-origin */ }
+      if (css.length > 2000000) break;
+    }
+
+    // DOMParser leaves <template shadowrootmode> as plain templates, so the
+    // shadow trees are reachable (and cleaned) through template.content.
+    const doc = new DOMParser().parseFromString("<!DOCTYPE html><html>" + html + "</html>", "text/html");
+    const clean = (root) => {
+      root.querySelectorAll(
+        "script, noscript, iframe, frame, object, embed, link, base, meta[http-equiv], meta[name*=csrf i], meta[name*=token i]"
+      ).forEach((n) => n.remove());
+      root.querySelectorAll("*").forEach((el) => {
+        for (const a of [...el.attributes]) {
+          if (/^on/i.test(a.name) || a.name === "nonce" || a.name === "integrity") el.removeAttribute(a.name);
+        }
+      });
+      root.querySelectorAll("input").forEach((el) => {
+        const type = (el.getAttribute("type") || "text").toLowerCase();
+        if (type === "checkbox" || type === "radio") el.removeAttribute("checked");
+        else if (!["submit", "button", "reset", "image"].includes(type)) el.removeAttribute("value");
+      });
+      root.querySelectorAll("textarea").forEach((el) => { el.textContent = ""; });
+      root.querySelectorAll("option").forEach((el) => el.removeAttribute("selected"));
+      root.querySelectorAll("img, source, video, picture").forEach((el) => {
+        el.removeAttribute("src");
+        el.removeAttribute("srcset");
+      });
+      root.querySelectorAll("template").forEach((t) => clean(t.content));
+    };
+    clean(doc);
+    const style = doc.createElement("style");
+    style.textContent = css;
+    doc.head.appendChild(style);
+
+    return {
+      format: "ezmatch-form-capture/1",
+      source_url: location.origin + location.pathname, // no query: it can carry tokens
+      title: document.title,
+      captured_at: new Date().toISOString(),
+      in_iframe: window.top !== window,
+      html: "<!DOCTYPE html>\n" + doc.documentElement.outerHTML,
+      fields: described,
+    };
+  }
+  window.__ezmatchCaptureForm = captureFormSnapshot;
+
   // Explicit programmatic entry point for non-extension drivers -- namely
   // the native Playwright automation engine, which injects this exact file
   // into a real (non-extension) browser page rather than loading it as a

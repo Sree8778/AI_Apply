@@ -77,3 +77,24 @@ which the browser re-attaches when the fixture loads. `custom_shadow_dom`
 covers a label inside the component, question text outside it in the light
 DOM, and components nested inside components. Closed shadow roots are not
 reachable by any extension and are out of scope.
+
+## Forms behind a login or CAPTCHA
+
+`capture.py` cannot reach those (Workday and iCIMS candidate portals,
+SmartRecruiters' CAPTCHA), and it must not try to get past them. Open the
+form in your own browser instead and click **Save this form as a test case**
+in the extension popup. It saves a JSON bundle locally (nothing is
+uploaded). Every field value and selection is stripped, the profile's own
+strings are redacted from the page text, and scripts, iframes, event
+handlers and image URLs are dropped. Read the HTML once anyway, then:
+
+```powershell
+backend\.venv\Scripts\python.exe tests\autofill\import_capture.py $HOME\Downloads\ezmatch_form_myworkdayjobs_com.json workday_acme
+```
+
+and label it as above. `test_extension_capture.py` checks the snapshot
+end to end against `sources/custom_shadow_dom.src.html`:
+
+```powershell
+backend\.venv\Scripts\python.exe -m unittest discover -s tests\autofill -p "test_*.py"
+```

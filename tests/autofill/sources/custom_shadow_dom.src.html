@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply - Shadow Corp</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:2rem auto} .row{margin:1rem 0}</style>
+</head>
+<body>
+<h1>Software Engineer - Apply</h1>
+<form id="apply" onsubmit="return false">
+  <!-- Label and input both inside the component. -->
+  <ez-text label="First name" name="first"></ez-text>
+  <ez-text label="Last name" name="last"></ez-text>
+  <!-- Question text in the light DOM, input inside the component with no label. -->
+  <div class="row"><div class="q">Email address</div><ez-bare type="email"></ez-bare></div>
+  <div class="row"><div class="q">Phone number</div><ez-bare type="tel"></ez-bare></div>
+  <!-- Component nested inside another component. -->
+  <ez-section heading="Online presence">
+    <ez-text label="LinkedIn profile" name="li"></ez-text>
+    <ez-text label="Portfolio website" name="web"></ez-text>
+  </ez-section>
+  <ez-text label="Current company" name="company"></ez-text>
+  <ez-upload label="Resume/CV"></ez-upload>
+  <ez-select label="Will you now or in the future require visa sponsorship?"></ez-select>
+  <ez-text label="How did you hear about us?" name="source"></ez-text>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+customElements.define('ez-text', class extends HTMLElement {
+  connectedCallback() {
+    const s = this.attachShadow({ mode: 'open' });
+    const id = 'i-' + this.getAttribute('name');
+    s.innerHTML = `<style>label{display:block}</style><div class="row"><label for="${id}">${this.getAttribute('label')}</label><input id="${id}" name="${this.getAttribute('name')}" type="text"></div>`;
+  }
+});
+customElements.define('ez-bare', class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({ mode: 'open' }).innerHTML = `<input type="${this.getAttribute('type')}">`;
+  }
+});
+customElements.define('ez-section', class extends HTMLElement {
+  connectedCallback() {
+    const s = this.attachShadow({ mode: 'open' });
+    s.innerHTML = `<fieldset><legend>${this.getAttribute('heading')}</legend><div class="inner"></div></fieldset>`;
+    // Move children into the shadow tree so they are nested components.
+    const inner = s.querySelector('.inner');
+    for (const c of Array.from(this.children)) {
+      const copy = document.createElement(c.tagName.toLowerCase());
+      for (const a of c.attributes) copy.setAttribute(a.name, a.value);
+      inner.appendChild(copy);
+      c.remove();
+    }
+  }
+});
+customElements.define('ez-upload', class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({ mode: 'open' }).innerHTML = `<div class="row"><label for="cv">${this.getAttribute('label')}</label><input id="cv" type="file" accept=".pdf,.doc,.docx"></div>`;
+  }
+});
+customElements.define('ez-select', class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({ mode: 'open' }).innerHTML = `<div class="row"><label for="v">${this.getAttribute('label')}</label><select id="v"><option value="">Select...</option><option>Yes</option><option>No</option></select></div>`;
+  }
+});
+</script>
+</body>
+</html>
