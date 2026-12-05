@@ -176,6 +176,30 @@ def safe_fill_element(page, el, val):
         pass
 
 
+_COUNT_VISIBLE_FIELDS_JS = """() => Array.from(
+    document.querySelectorAll('input:not([type=hidden]):not([type=search]), textarea, select')
+).filter((e) => e.offsetParent || e.getClientRects().length).length"""
+
+
+def _form_frame(page):
+    """The frame that holds the application form: the main page, or an iframe.
+
+    Many company careers pages embed the ATS form in an iframe (Greenhouse's
+    grnhse_iframe, Lever and iCIMS embeds). Everything used to run against
+    the top-level page only, which on those sites filled nothing. Picks the
+    frame with the most visible form fields; the main frame wins ties.
+    """
+    best, best_count = page.main_frame, -1
+    for frame in page.frames:
+        try:
+            count = frame.evaluate(_COUNT_VISIBLE_FIELDS_JS)
+        except Exception:
+            continue  # detached or not yet navigated
+        if count > best_count:
+            best, best_count = frame, count
+    return best
+
+
 def _close_automation_resources(context, browser_obj, temp_profile_dir):
     """
     Closes whichever of these are actually in play (persistent-context
@@ -374,21 +398,26 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 # same source via CDP's Runtime.evaluate instead of the
                 # HTML parser's <script> tag handling, which CSP's
                 # script-src directive does not govern at all.
+                # Into the frame holding the form, which may be an embedded
+                # iframe rather than the top-level page (see _form_frame).
+                target = _form_frame(page)
+                if target is not page.main_frame:
+                    log(f"Application form is inside an embedded frame: {target.url[:80]}")
                 with open(_CONTENT_JS_PATH, "r", encoding="utf-8") as f:
-                    page.evaluate(f.read())
-                page.evaluate("(key) => window.__ezmatchAutoFill.setApiKey(key)", api_key or "")
-                page.evaluate("(profile) => window.__ezmatchAutoFill.applyProfile(profile)", resume_data)
+                    target.evaluate(f.read())
+                target.evaluate("(key) => window.__ezmatchAutoFill.setApiKey(key)", api_key or "")
+                target.evaluate("(profile) => window.__ezmatchAutoFill.applyProfile(profile)", resume_data)
                 # Fills radio/select questions the candidate has already
                 # answered once in their profile (work authorization, EEO
                 # self-ID, etc.) before the generic heuristic/AI passes run
                 # -- same call the extension's own message handlers make.
-                page.evaluate("() => window.__ezmatchAutoFill.fillFromApplicationDefaults()")
+                target.evaluate("() => window.__ezmatchAutoFill.fillFromApplicationDefaults()")
                 # Multiple passes mirror the extension's own 2s periodic
                 # re-scan: dynamic ATS forms (React/Vue) reveal more fields
                 # (e.g. via "Add another experience" buttons) over the first
                 # few seconds.
                 for _ in range(3):
-                    page.evaluate("() => window.__ezmatchAutoFill.scanAndFill()")
+                    target.evaluate("() => window.__ezmatchAutoFill.scanAndFill()")
                     page.wait_for_timeout(1500)
 
             # Some ATS platforms (Workday, iCIMS, UltiPro/UKG) require
@@ -459,7 +488,8 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
             # page-injected) to set an <input type="file">'s files directly --
             # only Playwright's CDP-backed set_input_files can. This is why
             # content.js never attempts file inputs itself.
-            file_inputs_all = [el for el in page.query_selector_all('input[type="file"]') if el.is_visible()]
+            form_frame = _form_frame(page)
+            file_inputs_all = [el for el in form_frame.query_selector_all('input[type="file"]') if el.is_visible()]
             # Confirmed real on Ashby: a second, separate file input exists
             # purely as a "smart-fill this application from your resume"
             # convenience helper (its own upload-and-parse pipeline, unrelated
@@ -528,12 +558,12 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
 
             # Batched AI answering for open-ended + radio/select questions --
             # same identity/consent-question safety guards as the extension.
-            page.evaluate("() => window.__ezmatchAutoFill.mapFieldsWithAI()")
-            page.evaluate("() => window.__ezmatchAutoFill.fillQuestionsWithAI()")
+            form_frame.evaluate("() => window.__ezmatchAutoFill.mapFieldsWithAI()")
+            form_frame.evaluate("() => window.__ezmatchAutoFill.fillQuestionsWithAI()")
             page.wait_for_timeout(1000)
 
-            unfilled_required = page.evaluate("() => window.__ezmatchAutoFill.getUnfilledRequiredFields()") or []
-            filled_fields = page.evaluate("() => window.__ezmatchAutoFill.getAllFormFieldsSnapshot()") or []
+            unfilled_required = form_frame.evaluate("() => window.__ezmatchAutoFill.getUnfilledRequiredFields()") or []
+            filled_fields = form_frame.evaluate("() => window.__ezmatchAutoFill.getAllFormFieldsSnapshot()") or []
 
             # Detect ATS platform name
             ats_name = "Custom Portal"
@@ -576,7 +606,7 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                     log(f"Auto-submit blocked: {len(unfilled_required)} required field(s) still need input: {', '.join(labels[:5])}")
                 else:
                     log("Auto-Submit mode active. Clicking submit button...")
-                    submit_button = page.query_selector("button[data-ui='apply-button'], button[type='submit'], input[type='submit'], button:has-text('Submit application'), button:has-text('Submit'), button:has-text('Apply')")
+                    submit_button = form_frame.query_selector("button[data-ui='apply-button'], button[type='submit'], input[type='submit'], button:has-text('Submit application'), button:has-text('Submit'), button:has-text('Apply')")
                     if submit_button:
                         submit_button.click()
                         page.wait_for_load_state("networkidle")

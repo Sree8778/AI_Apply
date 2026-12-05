@@ -50,9 +50,9 @@ When a change legitimately improves the scores, accept them with
 
 ## Coverage today
 
-Greenhouse (3), Lever (1), Ashby (2), Recruitee, BreezyHR, Rippling, Teamtailor
-and the two local sandbox pages: 276
-fields. All pass, which mainly shows the set is still too easy. The most
+Greenhouse (3), Lever (1), Ashby (2), Recruitee, BreezyHR, Rippling, Teamtailor,
+the two local sandbox pages and two synthetic forms (`custom_unusual_labels`,
+`custom_shadow_dom`): 296 fields. All pass, which mainly shows the set is still too easy. The most
 valuable next fixtures are the platforms with past bugs: Workday, iCIMS,
 JazzHR, Dayforce, Rippling, Workable, Zoho Recruit, BreezyHR and Paylocity.
 
@@ -68,3 +68,12 @@ candidate value appears in the request (only field descriptions may be
 sent). This tests collection, caching and filling, not the model's own
 judgement; see `custom_unusual_labels` ("Surname", "Mobile", "Town of
 residence", plus traps such as "Referee's name").
+
+## Shadow DOM
+
+`capture.py` also saves fields inside open shadow roots (web-component
+forms): they are serialised as declarative `<template shadowrootmode="open">`,
+which the browser re-attaches when the fixture loads. `custom_shadow_dom`
+covers a label inside the component, question text outside it in the light
+DOM, and components nested inside components. Closed shadow roots are not
+reachable by any extension and are out of scope.

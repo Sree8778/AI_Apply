@@ -28,7 +28,15 @@ DESCRIBE_FIELDS_JS = r"""
   const out = [];
   let i = 0;
   const visibleText = (n) => (n && n.innerText || "").replace(/\s+/g, " ").trim();
-  for (const el of document.querySelectorAll("input, textarea, select")) {
+  // Fields inside open shadow roots (web-component forms) count too.
+  const roots = [document];
+  for (let r = 0; r < roots.length; r++) {
+    const walker = document.createTreeWalker(roots[r], NodeFilter.SHOW_ELEMENT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.shadowRoot) roots.push(n.shadowRoot);
+  }
+  const up = (n) => n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+  const allFields = roots.flatMap((r) => Array.from(r.querySelectorAll("input, textarea, select")));
+  for (const el of allFields) {
     if (["hidden", "submit", "button", "image", "reset"].includes(el.type)) continue;
     const hid = "f" + (i++);
     el.setAttribute("data-harness-id", hid);
@@ -36,8 +44,8 @@ DESCRIBE_FIELDS_JS = r"""
     if (!label) label = el.getAttribute("aria-label") || "";
     if (!label) {
       // Closest ancestor with a short, real piece of text.
-      let n = el.parentElement;
-      for (let k = 0; k < 5 && n; k++, n = n.parentElement) {
+      let n = up(el);
+      for (let k = 0; k < 5 && n; k++, n = up(n)) {
         const t = visibleText(n);
         if (t.length >= 2 && t.length <= 200) { label = t; break; }
       }
@@ -89,13 +97,24 @@ def capture(name: str, url: str, click: str | None, wait_ms: int) -> None:
 
         html = page.evaluate(
             """(css) => {
-              const doc = document.documentElement.cloneNode(true);
-              doc.querySelectorAll('script, noscript, iframe, link[rel="stylesheet"], link[rel="preload"]')
-                 .forEach((n) => n.remove());
+              // Serialise the live page (closed right after), keeping open
+              // shadow roots as declarative <template shadowrootmode="open">.
+              const junk = 'script, noscript, iframe, link[rel="stylesheet"], link[rel="preload"]';
+              document.querySelectorAll(junk).forEach((n) => n.remove());
               const style = document.createElement('style');
               style.textContent = css;
-              doc.querySelector('head').appendChild(style);
-              return '<!DOCTYPE html>\\n' + doc.outerHTML;
+              document.head.appendChild(style);
+              const roots = [];
+              const walk = (root) => {
+                const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+                for (let n = w.nextNode(); n; n = w.nextNode()) {
+                  if (n.shadowRoot) { roots.push(n.shadowRoot); walk(n.shadowRoot); }
+                }
+              };
+              walk(document);
+              roots.forEach((r) => r.querySelectorAll('script').forEach((n) => n.remove()));
+              const inner = document.documentElement.getHTML({ shadowRoots: roots });
+              return '<!DOCTYPE html>\\n<html>' + inner + '</html>';
             }""",
             "\n".join(css_chunks),
         )

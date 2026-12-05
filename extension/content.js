@@ -23,6 +23,43 @@
     // shows "not detected" instead of crashing anything.
   }
 
+  // ---------------------------------------------------------------------
+  // Shadow DOM
+  // ---------------------------------------------------------------------
+  // document.querySelectorAll cannot see inside web components' shadow
+  // roots, so forms built from them (Salesforce/LWC careers sites, design-
+  // system inputs) looked empty. deepQueryAll also searches every OPEN
+  // shadow root (closed ones are unreachable by design). Shadow roots are
+  // re-collected at most every 300ms: scans call this many times per pass.
+  let shadowRootCache = { at: 0, roots: [] };
+  function openShadowRoots() {
+    const now = Date.now();
+    if (now - shadowRootCache.at < 300) return shadowRootCache.roots;
+    const roots = [];
+    const visit = (root) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (n.shadowRoot) { roots.push(n.shadowRoot); visit(n.shadowRoot); }
+      }
+    };
+    visit(document);
+    shadowRootCache = { at: now, roots };
+    return roots;
+  }
+  function deepQueryAll(selector) {
+    const out = Array.from(document.querySelectorAll(selector));
+    for (const root of openShadowRoots()) out.push(...root.querySelectorAll(selector));
+    return out;
+  }
+  // parentElement stops at a shadow root; continue from the host element so
+  // label lookups can climb out of a web component into the page around it.
+  function composedParent(node) {
+    if (!node) return null;
+    if (node.parentElement) return node.parentElement;
+    const root = node.getRootNode && node.getRootNode();
+    return (root && root.host) || null;
+  }
+
   // Tracks exactly which fields OUR code actually set a value on, as opposed
   // to every input/select/textarea that merely happens to have a non-empty
   // value on the page (confirmed real: on a job-search listing page with no
@@ -250,7 +287,7 @@
   // Which file inputs should receive the resume. Hidden inputs count on
   // purpose: most dropzones hide the real <input> behind a styled button.
   function findResumeFileInputs() {
-    const inputs = Array.from(document.querySelectorAll('input[type="file"]'))
+    const inputs = Array.from(deepQueryAll('input[type="file"]'))
       // Ashby's "Autofill from resume" helper runs its own parse pipeline;
       // it is not the application's resume field.
       .filter((el) => !el.closest('[class*="autofill" i]'))
@@ -274,7 +311,7 @@
     const FIELDS = 'input:not([type="hidden"]), textarea, select';
     let text = "";
     let node = el.parentElement;
-    for (let i = 0; i < 5 && node && node !== document.body; i++, node = node.parentElement) {
+    for (let i = 0; i < 5 && node && node !== document.body; i++, node = composedParent(node)) {
       if (Array.from(node.querySelectorAll(FIELDS)).some((f) => f !== el)) break;
       text = (node.innerText || "").slice(0, 300);
     }
@@ -413,7 +450,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       for (let i = 0; i < 4 && climbNode; i++) {
         const t = (climbNode.innerText || "").trim();
         if (isUsableFieldText(t)) { fieldContainerText = t; break; }
-        climbNode = climbNode.parentElement;
+        climbNode = composedParent(climbNode);
       }
     }
     fieldContainerText = fieldContainerText.toLowerCase();
@@ -445,7 +482,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
 
   function countFieldsMatching(predicate) {
     let count = 0;
-    document.querySelectorAll('input, textarea, select').forEach((el) => {
+    deepQueryAll('input, textarea, select').forEach((el) => {
       if (predicate(getFieldTextKey(el))) count++;
     });
     return count;
@@ -493,7 +530,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         .replace(/\s+/g, " ")
         .trim();
       if (text.length >= 8 && text.length < 500) return text;
-      node = node.parentElement;
+      node = composedParent(node);
     }
     const ariaLabel = el.getAttribute("aria-label");
     if (ariaLabel && ariaLabel.trim()) return ariaLabel.trim();
@@ -569,14 +606,14 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       optionLabels.forEach((label) => { text = text.split(label).join(" "); });
       text = text.replace(/\s+/g, " ").trim();
       if (text.length >= 8) return text;
-      node = node.parentElement;
+      node = composedParent(node);
     }
     return "";
   }
 
   function findUnansweredRadioGroups() {
     const byName = {};
-    document.querySelectorAll('input[type="radio"]').forEach((r) => {
+    deepQueryAll('input[type="radio"]').forEach((r) => {
       if (!r.name) return;
       (byName[r.name] = byName[r.name] || []).push(r);
     });
@@ -694,7 +731,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   async function waitForComboboxOptions(comboInput, maxMs = 3000) {
     const getScoped = () => {
       const idScoped = comboInput.id
-        ? [...document.querySelectorAll(`[id^="react-select-${CSS.escape(comboInput.id)}-option"]`)]
+        ? [...deepQueryAll(`[id^="react-select-${CSS.escape(comboInput.id)}-option"]`)]
         : [];
       if (idScoped.length) return idScoped;
       const ariaControls = comboInput.getAttribute("aria-controls");
@@ -733,7 +770,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       if (idx !== -1) { group[idx].click(); markFilled(group[idx]); }
     });
 
-    document.querySelectorAll("select").forEach((sel) => {
+    deepQueryAll("select").forEach((sel) => {
       if (sel.disabled) return;
       const firstOptText = (sel.options[0] && sel.options[0].text || "").trim();
       const looksUnanswered = sel.selectedIndex <= 0 && /^$|select|choose|please|--/i.test(firstOptText);
@@ -767,7 +804,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     // doesn't work here (Ashby's React state is bound to the buttons'
     // onClick, not the checkbox's checked property) -- the actual visible
     // button must be clicked, same as a real applicant would.
-    document.querySelectorAll('button[data-option="yes"]').forEach((yesBtn) => {
+    deepQueryAll('button[data-option="yes"]').forEach((yesBtn) => {
       const container = yesBtn.parentElement;
       const noBtn = container && container.querySelector('button[data-option="no"]');
       if (!noBtn) return;
@@ -820,7 +857,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     // blur -- so by the time anything came back to check, the menu had
     // already closed again. Awaiting the open here, before this function
     // (or anything else) touches another field, avoids that race entirely.
-    const comboInputs = [...document.querySelectorAll('input[aria-autocomplete="list"][aria-haspopup="true"]')];
+    const comboInputs = [...deepQueryAll('input[aria-autocomplete="list"][aria-haspopup="true"]')];
     for (const comboInput of comboInputs) {
       if (comboInput.disabled || comboInput.getAttribute("aria-expanded") === "true") continue;
       // react-select's real DOM nesting (confirmed via live inspection):
@@ -887,7 +924,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     // apply here since there's no fixed option set to match against, only
     // an exact remembered answer for this exact question.
     if (savedAnswers) {
-      document.querySelectorAll('input[type="text"], input:not([type]), textarea').forEach((el) => {
+      deepQueryAll('input[type="text"], input:not([type]), textarea').forEach((el) => {
         if (el.value && el.value.trim()) return;
         if (el.disabled || el.readOnly) return;
         const label = getQuestionLabel(el);
@@ -922,7 +959,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       candidates.push({ type: "radio", elements: group, optionLabels, question });
     });
 
-    document.querySelectorAll("select").forEach((sel) => {
+    deepQueryAll("select").forEach((sel) => {
       if (sel.disabled) return;
       // A native <select> always reports SOME value (defaulting to its first
       // option), so `!sel.value` can't tell "unanswered" from "genuinely the
@@ -1025,7 +1062,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   // Empty, visible, editable text-like fields nothing has filled yet.
   function collectUnmappedFields() {
     const selector = 'input:not([type]), input[type="text"], input[type="email"], input[type="tel"], input[type="url"], textarea';
-    return Array.from(document.querySelectorAll(selector))
+    return Array.from(deepQueryAll(selector))
       .filter((el) => !el.disabled && !el.readOnly && !(el.value || "").trim())
       .filter((el) => isRendered(el) && !EZMATCH_FILLED_ELEMENTS.has(el))
       .map((el) => ({
@@ -1096,7 +1133,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     if (!CANDIDATE_PROFILE.apiKey || !CANDIDATE_PROFILE.rawProfile) return;
 
     const textCandidates = [];
-    document.querySelectorAll('input[type="text"], input:not([type]), textarea').forEach((el) => {
+    deepQueryAll('input[type="text"], input:not([type]), textarea').forEach((el) => {
       if (el.value && el.value.trim()) return;
       if (el.disabled || el.readOnly) return;
       const label = getQuestionLabel(el);
@@ -1332,7 +1369,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     let eduSatisfied = currentEduBlocks >= eduTarget;
     if (expSatisfied && eduSatisfied) return;
 
-    const btns = Array.from(document.querySelectorAll('button, a, div[role="button"], span[role="button"]'));
+    const btns = Array.from(deepQueryAll('button, a, div[role="button"], span[role="button"]'));
     for (const b of btns) {
       if (expSatisfied && eduSatisfied) break;
       const txt = (b.innerText || b.getAttribute('aria-label') || "").trim().toLowerCase();
@@ -1394,7 +1431,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     };
 
     // Find all inputs, select dropdowns, textareas across document
-    const elements = Array.from(document.querySelectorAll('input, textarea, select'));
+    const elements = Array.from(deepQueryAll('input, textarea, select'));
     filledStatus.totalCount = elements.length;
 
     // Repeated "Add another experience/education" blocks render their fields
@@ -1720,7 +1757,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
 
     // Resume counts as done only when a file is actually attached -- this
     // used to report true whenever ANY file input merely existed.
-    filledStatus.resume = Array.from(document.querySelectorAll('input[type="file"]'))
+    filledStatus.resume = Array.from(deepQueryAll('input[type="file"]'))
       .some((el) => el.files && el.files.length > 0);
 
     // Cumulative (not pass-relative) status for the widget's category
@@ -1782,7 +1819,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     const explicit = document.querySelector("button[data-ui='apply-button']");
     if (explicit) return explicit;
     const textMatch = /^submit(\s+application)?$|^apply(\s+now)?$|^send application$/i;
-    const candidates = Array.from(document.querySelectorAll("button, input[type='submit'], a[role='button']"));
+    const candidates = Array.from(deepQueryAll("button, input[type='submit'], a[role='button']"));
     return candidates.find((el) => {
       if (!(el.offsetParent !== null || el.getClientRects().length > 0)) return false;
       const text = (el.innerText || el.value || "").trim();
@@ -1825,6 +1862,16 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     none: { color: "#94a3b8", icon: "—" },
   };
 
+  // "Attached" once a file is really in an upload field (the extension
+  // attaches the resume itself now); "Upload manually" only when there is a
+  // field but no stored resume file to attach.
+  function updateResumeBadge() {
+    const fileInputs = deepQueryAll('input[type="file"]');
+    if (!fileInputs.length) return setWidgetBadge("ezmatch-badge-resume", "none", "No resume field");
+    if (fileInputs.some((el) => el.files && el.files.length)) return setWidgetBadge("ezmatch-badge-resume", "done", "Attached");
+    setWidgetBadge("ezmatch-badge-resume", "warn", CANDIDATE_PROFILE.resumeFile ? "Not attached" : "Upload manually");
+  }
+
   function setWidgetBadge(id, state, label) {
     const el = document.getElementById(id);
     if (!el) return;
@@ -1839,7 +1886,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   function createEzMatchFloatingWidget() {
     if (widgetDismissedForThisPage) return;
     if (document.getElementById("ezmatch-floating-widget")) return;
-    if (document.querySelectorAll("input, textarea, select").length === 0) return;
+    if (deepQueryAll("input, textarea, select").length === 0) return;
 
     const container = document.createElement("div");
     container.id = "ezmatch-floating-widget";
@@ -1926,8 +1973,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     };
 
     refreshWidgetHeader();
-    setWidgetBadge("ezmatch-badge-resume", document.querySelectorAll('input[type="file"]').length > 0 ? "warn" : "none",
-      document.querySelectorAll('input[type="file"]').length > 0 ? "Upload manually" : "No resume field");
+    updateResumeBadge();
   }
 
   // Every badge here reflects the most recent real scan result -- nothing
@@ -1956,8 +2002,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     const contactFilled = hasRealProfile && (st.name || st.email || st.phone);
     setWidgetBadge("ezmatch-badge-contact", contactFilled ? "done" : "pending", contactFilled ? "Filled" : "Not yet");
 
-    const hasFileInput = document.querySelectorAll('input[type="file"]').length > 0;
-    setWidgetBadge("ezmatch-badge-resume", hasFileInput ? "warn" : "none", hasFileInput ? "Upload manually" : "No resume field");
+    updateResumeBadge();
 
     const coverFilled = hasRealProfile && st.coverLetter;
     setWidgetBadge("ezmatch-badge-cover", coverFilled ? "done" : "pending", coverFilled ? "Written" : "Not yet");
@@ -2059,7 +2104,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   function getUnfilledRequiredFields() {
     const unresolved = [];
     const seenRadioGroups = new Set();
-    document.querySelectorAll("input, textarea, select").forEach((el) => {
+    deepQueryAll("input, textarea, select").forEach((el) => {
       // Checkboxes are excluded entirely, not just when unchecked: a
       // "required" checkbox almost always means one of a genuine multi-select
       // group (confirmed real: a 44-option "which languages do you speak"
@@ -2085,7 +2130,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       if (el.type === "radio") {
         if (!el.name || seenRadioGroups.has(el.name)) return;
         seenRadioGroups.add(el.name);
-        const group = [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
+        const group = [...deepQueryAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
         if (group.some((r) => r.checked)) return;
         // getQuestionLabel(el) would return THIS radio's own option label
         // ("Yes") rather than the group's actual question -- confirmed real,
@@ -2179,14 +2224,14 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   function getAllFormFieldsSnapshot() {
     const snapshot = [];
     const seenGroupNames = new Set();
-    document.querySelectorAll("input, textarea, select").forEach((el) => {
+    deepQueryAll("input, textarea, select").forEach((el) => {
       if (el.disabled || ["hidden", "submit", "button", "file"].includes(el.type)) return;
 
       let label, type, value, options = null;
       if (el.type === "radio") {
         if (!el.name || seenGroupNames.has("radio:" + el.name)) return;
         seenGroupNames.add("radio:" + el.name);
-        const group = [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
+        const group = [...deepQueryAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
         const optionLabels = group.map((r) => (r.labels && r.labels[0] ? r.labels[0].innerText : r.value || "").trim()).filter(Boolean);
         const container = el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset') || el.closest("div");
         label = getGroupQuestionText(container, optionLabels) || getFieldTextKey(el).slice(0, 60);
@@ -2200,7 +2245,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         // as its own standalone field; named ones dedupe by name so a
         // multi-select group is reported once, not once per option.
         if (el.name && seenGroupNames.has("checkbox:" + el.name)) return;
-        const group = el.name ? [...document.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(el.name)}"]`)] : [el];
+        const group = el.name ? [...deepQueryAll(`input[type="checkbox"][name="${CSS.escape(el.name)}"]`)] : [el];
         if (el.name) seenGroupNames.add("checkbox:" + el.name);
         if (group.length > 1) {
           const optionLabels = group.map((c) => (c.labels && c.labels[0] ? c.labels[0].innerText : c.value || "").trim()).filter(Boolean);

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Apply - Shadow Corp</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:2rem auto} .row{margin:1rem 0}</style>
+<style></style></head>
+<body>
+<h1>Software Engineer - Apply</h1>
+<form id="apply" onsubmit="return false">
+  <!-- Label and input both inside the component. -->
+  <ez-text label="First name" name="first"><template shadowrootmode="open"><style>label{display:block}</style><div class="row"><label for="i-first">First name</label><input id="i-first" name="first" type="text" data-harness-id="f0"></div></template></ez-text>
+  <ez-text label="Last name" name="last"><template shadowrootmode="open"><style>label{display:block}</style><div class="row"><label for="i-last">Last name</label><input id="i-last" name="last" type="text" data-harness-id="f1"></div></template></ez-text>
+  <!-- Question text in the light DOM, input inside the component with no label. -->
+  <div class="row"><div class="q">Email address</div><ez-bare type="email"><template shadowrootmode="open"><input type="email" data-harness-id="f2"></template></ez-bare></div>
+  <div class="row"><div class="q">Phone number</div><ez-bare type="tel"><template shadowrootmode="open"><input type="tel" data-harness-id="f3"></template></ez-bare></div>
+  <!-- Component nested inside another component. -->
+  <ez-section heading="Online presence"><template shadowrootmode="open"><fieldset><legend>Online presence</legend><div class="inner"><ez-text label="LinkedIn profile" name="li"><template shadowrootmode="open"><style>label{display:block}</style><div class="row"><label for="i-li">LinkedIn profile</label><input id="i-li" name="li" type="text" data-harness-id="f8"></div></template></ez-text><ez-text label="Portfolio website" name="web"><template shadowrootmode="open"><style>label{display:block}</style><div class="row"><label for="i-web">Portfolio website</label><input id="i-web" name="web" type="text" data-harness-id="f9"></div></template></ez-text></div></fieldset></template>
+    
+    
+  </ez-section>
+  <ez-text label="Current company" name="company"><template shadowrootmode="open"><style>label{display:block}</style><div class="row"><label for="i-company">Current company</label><input id="i-company" name="company" type="text" data-harness-id="f4"></div></template></ez-text>
+  <ez-upload label="Resume/CV"><template shadowrootmode="open"><div class="row"><label for="cv">Resume/CV</label><input id="cv" type="file" accept=".pdf,.doc,.docx" data-harness-id="f5"></div></template></ez-upload>
+  <ez-select label="Will you now or in the future require visa sponsorship?"><template shadowrootmode="open"><div class="row"><label for="v">Will you now or in the future require visa sponsorship?</label><select id="v" data-harness-id="f6"><option value="">Select...</option><option>Yes</option><option>No</option></select></div></template></ez-select>
+  <ez-text label="How did you hear about us?" name="source"><template shadowrootmode="open"><style>label{display:block}</style><div class="row"><label for="i-source">How did you hear about us?</label><input id="i-source" name="source" type="text" data-harness-id="f7"></div></template></ez-text>
+  <button type="submit">Submit application</button>
+</form>
+
+
+
+</body></html>

@@ -1,0 +1,139 @@
+{
+  "source_url": "synthetic: open shadow roots (label inside, label in light DOM, nested components)",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "text",
+      "name": "first",
+      "html_id": "i-first",
+      "placeholder": "",
+      "label": "First name",
+      "options": null,
+      "expected": [
+        "first_name"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "text",
+      "name": "last",
+      "html_id": "i-last",
+      "placeholder": "",
+      "label": "Last name",
+      "options": null,
+      "expected": [
+        "last_name"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "email",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Email address",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "tel",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Phone number",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "text",
+      "name": "company",
+      "html_id": "i-company",
+      "placeholder": "",
+      "label": "Current company",
+      "options": null,
+      "expected": [
+        "company"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "cv",
+      "placeholder": "",
+      "label": "Resume/CV",
+      "options": null,
+      "expected": [
+        "resume"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "select",
+      "type": "select-one",
+      "name": "",
+      "html_id": "v",
+      "placeholder": "",
+      "label": "Will you now or in the future require visa sponsorship?",
+      "options": [
+        "Select...",
+        "Yes",
+        "No"
+      ],
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "text",
+      "name": "source",
+      "html_id": "i-source",
+      "placeholder": "",
+      "label": "How did you hear about us?",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "text",
+      "name": "li",
+      "html_id": "i-li",
+      "placeholder": "",
+      "label": "LinkedIn profile",
+      "options": null,
+      "expected": [
+        "linkedin"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "text",
+      "name": "web",
+      "html_id": "i-web",
+      "placeholder": "",
+      "label": "Portfolio website",
+      "options": null,
+      "expected": [
+        "website"
+      ]
+    }
+  ]
+}

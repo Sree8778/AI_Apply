@@ -102,14 +102,21 @@ window.chrome = {
 """
 
 READ_FIELDS_JS = """
-() => Array.from(document.querySelectorAll('[data-harness-id]')).map((el) => ({
+() => {
+  const roots = [document];
+  for (let r = 0; r < roots.length; r++) {
+    const w = document.createTreeWalker(roots[r], NodeFilter.SHOW_ELEMENT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) if (n.shadowRoot) roots.push(n.shadowRoot);
+  }
+  return roots.flatMap((r) => Array.from(r.querySelectorAll('[data-harness-id]'))).map((el) => ({
   id: el.getAttribute('data-harness-id'),
   value: el.type === 'file'
     ? (el.files && el.files.length ? 'file:' + el.files[0].name : '')
     : (el.type === 'checkbox' || el.type === 'radio')
     ? (el.checked ? '__checked__' : '')
     : (el.value || '').toString().trim(),
-}))
+  }));
+}
 """
 
 
