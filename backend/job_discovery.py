@@ -320,3 +320,71 @@ def fetch_company_jobs(ats_type, board_token, company_name):
     if raw is None:
         return []
     return normalizer(raw, company_name, token=board_token)
+
+
+# Keyword search across a curated set of companies with confirmed-live
+# Greenhouse/Lever/Ashby boards (each token below was verified live, not
+# guessed blind -- a wrong guess would just silently return nothing per
+# _try_greenhouse/_try_lever/_try_ashby's existing fault-tolerant design,
+# but a curated, checked list gives a real result set instead of a mostly-
+# empty one). This exists so the "Auto Apply" search tab can return postings
+# on ATS platforms this product actually autofills, instead of the old
+# LinkedIn/Indeed HTML-scraped results -- those always link to LinkedIn's or
+# Indeed's own apply page, neither of which this product's autofill engine
+# targets, so a candidate would "find" a job here that autofill then
+# couldn't actually fill. Small and manually curated rather than a live
+# directory API (none exists for free); expand this list over time rather
+# than reaching back for LinkedIn/Indeed scraping.
+SEED_COMPANIES = [
+    ("Airbnb", "greenhouse", "airbnb"), ("Stripe", "greenhouse", "stripe"),
+    ("Pinterest", "greenhouse", "pinterest"), ("Reddit", "greenhouse", "reddit"),
+    ("Figma", "greenhouse", "figma"), ("Coinbase", "greenhouse", "coinbase"),
+    ("Instacart", "greenhouse", "instacart"), ("Asana", "greenhouse", "asana"),
+    ("Twitch", "greenhouse", "twitch"), ("Peloton", "greenhouse", "peloton"),
+    ("GitLab", "greenhouse", "gitlab"), ("Cloudflare", "greenhouse", "cloudflare"),
+    ("Squarespace", "greenhouse", "squarespace"), ("Robinhood", "greenhouse", "robinhood"),
+    ("Discord", "greenhouse", "discord"), ("Dropbox", "greenhouse", "dropbox"),
+    ("Lyft", "greenhouse", "lyft"), ("Nextdoor", "greenhouse", "nextdoor"),
+    ("Doximity", "greenhouse", "doximity"), ("Flexport", "greenhouse", "flexport"),
+    ("Samsara", "greenhouse", "samsara"), ("Webflow", "greenhouse", "webflow"),
+    ("Brex", "greenhouse", "brex"), ("Duolingo", "greenhouse", "duolingo"),
+    ("Databricks", "greenhouse", "databricks"), ("Scale AI", "greenhouse", "scaleai"),
+    ("Lever", "lever", "lever"), ("Palantir", "lever", "palantir"),
+    ("Linear", "ashby", "linear"), ("Ramp", "ashby", "ramp"),
+    ("Vercel", "ashby", "vercel"), ("Deel", "ashby", "deel"),
+    ("OpenAI", "ashby", "openai"), ("Notion", "ashby", "notion"),
+    ("Mercury", "ashby", "mercury"), ("Runway", "ashby", "runway"),
+    ("Hex", "ashby", "hex"), ("Modal", "ashby", "modal"),
+    ("Cursor", "ashby", "cursor"),
+]
+
+
+def search_seed_company_jobs(query, max_workers=12):
+    """
+    Fetches current postings from every SEED_COMPANIES board in parallel and
+    returns only the ones whose title matches `query` (case-insensitive,
+    matches if ANY query word appears -- a broad recall-first filter, same
+    spirit as the old LinkedIn/Indeed keyword search it replaces). Parallel
+    fetch keeps total latency close to one request's time instead of the sum
+    of ~37 sequential ones.
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    words = [w for w in re.split(r"\s+", (query or "").strip().lower()) if w]
+
+    def _fetch_one(entry):
+        company_name, ats_type, token = entry
+        try:
+            return fetch_company_jobs(ats_type, token, company_name)
+        except Exception:
+            return []
+
+    results = []
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = [pool.submit(_fetch_one, entry) for entry in SEED_COMPANIES]
+        for future in as_completed(futures):
+            for job in future.result():
+                title_lower = (job.get("title") or "").lower()
+                if not words or any(w in title_lower for w in words):
+                    results.append(job)
+    return results

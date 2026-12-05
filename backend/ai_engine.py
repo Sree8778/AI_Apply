@@ -120,6 +120,13 @@ import re
 import google.generativeai as genai
 
 def _generate_with_gemini_content(api_key, content):
+    # A falsy api_key ('' or None) makes genai.configure() silently fall
+    # back to ambient Application Default Credentials instead of failing --
+    # confirmed real in this environment (ADC is configured for
+    # firebase_admin) as a confusing "insufficient authentication scopes"
+    # 403 instead of a clean "no key" error. Fail clearly instead.
+    if not api_key:
+        raise ValueError("Gemini API Key is missing.")
     genai.configure(api_key=api_key)
     models = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-pro"]
     last_err = None
@@ -1326,7 +1333,7 @@ def parse_job_details(api_key, page_text, url=""):
 
 def enhance_section(api_key, section_name, text_to_enhance, job_description=""):
     """
-    CareerCraft AI Enhancement engine.
+    AI-Apply Pro AI Enhancement engine.
     Generates 3 distinct high-impact variations for a specific section or bullet:
     - Version 1: Metrics & Results Focused
     - Version 2: ATS Keyword & Active Verb Dense

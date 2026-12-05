@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { Search as IconSearch, Plus as IconPlus, Upload as IconUpload, Download as IconDownload } from "lucide-react";
+import { authedFetchAsUser } from "../firebase.js";
 
 const STAGES = ["Applied", "Ghosted", "Interviewing", "Rejected", "Offer"];
 const STAGE_COLORS = { Applied: "#38bdf8", Ghosted: "#94a3b8", Interviewing: "#4ade80", Rejected: "#f87171", Offer: "#facc15" };
@@ -21,7 +22,7 @@ export default function TrackerPipeline({ apiBaseUrl, user, applications, setApp
     if (!uid) return;
     (async () => {
       try {
-        const res = await fetch(`${apiBaseUrl}/api/inbox/messages?userId=${encodeURIComponent(uid)}`);
+        const res = await authedFetchAsUser(user, `${apiBaseUrl}/api/inbox/messages?userId=${encodeURIComponent(uid)}`);
         const data = await res.json();
         const messages = data.messages || [];
         const counts = {};

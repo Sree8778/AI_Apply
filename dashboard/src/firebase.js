@@ -79,6 +79,54 @@ export function subscribeToAuthChanges(configJsonStr, callback) {
   return onAuthStateChanged(auth, callback);
 }
 
+// auth.currentUser is a synchronous snapshot -- it can read null for a
+// split second right after page load (or in a route like Workspace.jsx's
+// "/workspace", which deliberately reads state before any hooks/effects
+// run) even for a genuinely signed-in user, because Firebase hasn't
+// finished restoring the persisted session from IndexedDB yet.
+// onAuthStateChanged fires with the real, resolved value as soon as that
+// restore completes (immediately, if it already had) -- waiting for its
+// first callback is what makes this reliable instead of racy.
+function resolveCurrentUser(auth) {
+  return new Promise((resolve) => {
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      unsubscribe();
+      resolve(user);
+    });
+  });
+}
+
+// Attaches a real Firebase ID token to a backend request. The backend
+// routes that read/write per-user data (watchlist, discovered-job feed,
+// inbox) now verify this token server-side (backend/auth.py) instead of
+// trusting whatever userId a caller puts in the request -- so every call to
+// one of those routes needs to go through this instead of a plain fetch().
+// getIdToken() with no arguments returns the SDK's already-cached token,
+// auto-refreshing only when it's actually expired -- cheap to call on every
+// request.
+export async function authedFetch(configJsonStr, url, options = {}) {
+  const auth = getFirebaseAuth(configJsonStr);
+  const user = auth && (await resolveCurrentUser(auth));
+  if (!user) {
+    throw new Error("Not signed in -- this action requires a signed-in user.");
+  }
+  const token = await user.getIdToken();
+  const headers = { ...(options.headers || {}), Authorization: `Bearer ${token}` };
+  return fetch(url, { ...options, headers });
+}
+
+// Same as authedFetch above, for components that already receive the
+// Firebase Auth `user` object as a prop (it carries its own getIdToken(),
+// so there's no need to also thread firebaseConfig through just for this).
+export async function authedFetchAsUser(user, url, options = {}) {
+  if (!user) {
+    throw new Error("Not signed in -- this action requires a signed-in user.");
+  }
+  const token = await user.getIdToken();
+  const headers = { ...(options.headers || {}), Authorization: `Bearer ${token}` };
+  return fetch(url, { ...options, headers });
+}
+
 export async function saveToCloud(configJsonStr, collection, docId, data) {
   const db = getFirebaseDb(configJsonStr);
   if (!db) return false;

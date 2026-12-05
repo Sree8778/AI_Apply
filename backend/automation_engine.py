@@ -107,20 +107,56 @@ def _render_html_to_pdf_bytes(playwright, html):
         pdf_browser.close()
 
 
-def _resolve_resume_pdf_bytes(playwright, resume_data, resume_pdf_base64):
+def _sniff_resume_extension(file_bytes):
+    """
+    The upload UI accepts both .pdf and .docx (see OnboardingWizard.jsx's
+    file input), but the base64 payload it sends is just raw bytes under a
+    field literally named `pdfBase64` -- nothing in the request says which
+    of the two it actually is. Writing every upload out to a hardcoded
+    `*.pdf` temp file meant a real .docx resume got handed to the ATS's file
+    input as if it were a PDF: wrong content behind a .pdf name, which a
+    real ATS can reject outright or silently store as a corrupt/unreadable
+    "resume". Sniffing the file's own magic bytes (never trusting the
+    hardcoded assumption) is robust regardless of upload path.
+    """
+    if file_bytes[:4] == b"%PDF":
+        return ".pdf"
+    if file_bytes[:4] == b"PK\x03\x04":
+        return ".docx"
+    return ".pdf"
+
+
+def _resolve_resume_pdf_bytes(playwright, resume_data, resume_pdf_base64, log=None):
     """
     Real resume bytes for the file-upload field: the candidate's actual
     uploaded resume when available, or a genuinely-rendered fallback resume
     built from their profile data -- never the old hardcoded placeholder PDF.
+
+    Every branch below logs which one it took via `log` (the same
+    append_log the rest of this run's progress goes through, visible on the
+    Application Review page) -- previously a missing/undecodable upload
+    fell back to the generated resume completely silently, printed only to
+    the server's own console where the candidate could never see it. A
+    candidate who uploaded a real resume and got the generated one instead
+    had no way to even know that happened, let alone why.
     """
+    def _log(msg):
+        if log:
+            log(msg)
+
     if resume_pdf_base64:
         b64 = resume_pdf_base64
         if "," in b64 and b64.strip().lower().startswith("data:"):
             b64 = b64.split(",", 1)[1]
         try:
-            return base64.b64decode(b64)
+            decoded = base64.b64decode(b64)
+            _log("Using your uploaded resume file.")
+            return decoded
         except Exception as e:
             print(f"[AUTOMATION ENGINE] Could not decode provided resume PDF, rendering a fallback instead: {e}")
+            _log(f"Couldn't read your uploaded resume file ({e}) -- attaching a generated resume from your profile instead.")
+    else:
+        _log("No uploaded resume file found for this profile/resume version -- attaching a generated resume from your profile instead.")
     return _render_html_to_pdf_bytes(playwright, _build_minimal_resume_html(resume_data))
 
 
@@ -450,9 +486,10 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 if required_inputs:
                     file_inputs = required_inputs
             if file_inputs:
-                pdf_bytes = _resolve_resume_pdf_bytes(p, resume_data, resume_pdf_base64)
+                pdf_bytes = _resolve_resume_pdf_bytes(p, resume_data, resume_pdf_base64, log=log)
                 candidate_name = (resume_data.get("personal", {}) or {}).get("name", "Candidate")
-                temp_pdf_path = os.path.join(tempfile.gettempdir(), f"{candidate_name.replace(' ', '_')}_Resume_{os.getpid()}.pdf")
+                resume_ext = _sniff_resume_extension(pdf_bytes)
+                temp_pdf_path = os.path.join(tempfile.gettempdir(), f"{candidate_name.replace(' ', '_')}_Resume_{os.getpid()}{resume_ext}")
                 try:
                     with open(temp_pdf_path, "wb") as f:
                         f.write(pdf_bytes)

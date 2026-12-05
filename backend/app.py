@@ -14,8 +14,10 @@ import os
 import requests
 from ai_engine import solve_questions, generate_cover_letter, map_fields_fallback, parse_resume_file, evaluate_ats_score, generate_mock_questions, grade_mock_answer, suggest_buddy_answer, generate_career_template, generate_tailored_resume, generate_voice_interview_turn, evaluate_voice_interview, enhance_section, classify_inbox_message, generate_assistant_reply
 from automation_engine import submit_application_headless, AUTO_APPLY_REVIEW_HOLD_SECONDS
-from scraper import scrape_linkedin_jobs, scrape_indeed_jobs
 import huggingface_engine
+from auth import verify_request_user
+from job_discovery import search_seed_company_jobs
+import vault
 app = Flask(__name__)
 CORS(app)  # Enable CORS for Chrome Extension and React Dashboard
 
@@ -92,9 +94,8 @@ def api_map_dom():
     inputs = data.get('inputs', [])
     resume_data = data.get('resumeData', {})
 
-    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        api_key = ''
+        return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
 
     try:
         mappings = map_fields_fallback(api_key, inputs, resume_data)
@@ -515,9 +516,8 @@ def api_mock_coach():
     resume_data = data.get('resumeData', {})
     job_description = data.get('jobDescription', '')
 
-    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        api_key = ''
+        return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
 
     try:
         questions = generate_mock_questions(api_key, resume_data, job_description)
@@ -535,9 +535,8 @@ def api_mock_coach_grade():
     answer = data.get('answer', '')
     resume_data = data.get('resumeData', {})
 
-    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        api_key = ''
+        return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
 
     try:
         evaluation = grade_mock_answer(api_key, question, answer, resume_data)
@@ -639,9 +638,8 @@ def api_career_write():
     extra_context = data.get('extraContext', '')
     passcode = request.headers.get('X-Passcode') or data.get('passcode', '')
 
-    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        api_key = ''
+        return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
 
     try:
         draft = generate_career_template(api_key, resume_data, template_type, extra_context, passcode)
@@ -758,6 +756,17 @@ def api_auto_apply_start():
     # Playwright path so on_progress actually fires.
     headed = headed and sys.platform != "win32"
 
+    # Auth is deliberately OPTIONAL here, unlike the per-user data routes
+    # elsewhere in this file: this endpoint is also driven directly by local
+    # test tooling (scratch/test_real_job.py and friends) that has no
+    # Firebase session to present at all, and that testing capability is
+    # what this whole codebase's regression discipline depends on. When a
+    # valid token IS presented, the execution is tagged with the verified
+    # owner so /status below can enforce it; when none is presented, the
+    # execution has no owner and anyone can poll it -- exactly today's
+    # behavior, preserved for the anonymous/local-tooling case.
+    owner_uid = verify_request_user(request)
+
     execution_id = str(uuid.uuid4())
     with _auto_apply_executions_lock:
         AUTO_APPLY_EXECUTIONS[execution_id] = {
@@ -769,6 +778,7 @@ def api_auto_apply_start():
             "error": None,
             "tailoredResumeMarkdown": None,
             "startedAt": time.time(),
+            "ownerUid": owner_uid,
         }
 
     thread = threading.Thread(
@@ -786,6 +796,13 @@ def api_auto_apply_status(execution_id):
         execution = AUTO_APPLY_EXECUTIONS.get(execution_id)
         if not execution:
             return jsonify({"error": "Unknown execution id"}), 404
+        # Enforced only when the execution actually has an owner (see the
+        # comment in /api/auto-apply/start for why anonymous/no-owner
+        # executions -- local test tooling -- stay open to anyone, matching
+        # today's behavior for that case).
+        owner_uid = execution.get("ownerUid")
+        if owner_uid and verify_request_user(request) != owner_uid:
+            return jsonify({"error": "Unauthorized"}), 401
         return jsonify(dict(execution)), 200
 
 
@@ -862,13 +879,20 @@ def api_search_jobs():
 
     try:
         print(f"[API] Searching jobs for query: '{query}' at location: '{location}'")
-        
-        # Scrape LinkedIn and Indeed listings
-        linkedin_results = scrape_linkedin_jobs(query, location)
-        indeed_results = scrape_indeed_jobs(query, location)
-        
-        all_jobs = linkedin_results + indeed_results
-        
+
+        # Real postings from companies' own Greenhouse/Lever/Ashby boards --
+        # platforms this product's autofill engine actually supports --
+        # instead of LinkedIn/Indeed HTML scraping. Those always link to
+        # LinkedIn's or Indeed's own apply page, neither of which autofill
+        # targets, so a candidate could "find" a job here that autofill then
+        # couldn't fill. See job_discovery.py's search_seed_company_jobs for
+        # why this isn't a live company directory (none exists for free).
+        all_jobs = search_seed_company_jobs(query)
+        for job in all_jobs:
+            job["logo"] = ""
+            job["salary"] = "N/A"
+            job["tags"] = [job.get("source", "").lower(), "apply"]
+
         # Calculate Personalized Match Score
         skills_list = [s.strip().lower() for s in skills.split(',') if s.strip()]
         
@@ -894,10 +918,30 @@ def api_search_jobs():
             job['matchedSkills'] = matched_skills
             job['description'] = f"Personalized listing fetched from {job.get('source')} for role '{query}' at location '{location}'."
             
-        # Sort by match score descending
-        all_jobs.sort(key=lambda x: x.get('matchScore', 70), reverse=True)
-        
-        return jsonify(all_jobs[:30]), 200
+        # Sort by match score descending within each source, then round-robin
+        # across sources for the final 30 -- Greenhouse alone regularly
+        # returns 1000+ raw matches vs. a few hundred for Lever/Ashby (more
+        # seed companies, same as real-world market share), so a plain global
+        # sort/slice leaves the 30-result page entirely Greenhouse and
+        # defeats the point of searching multiple ATS platforms at all.
+        by_source = {}
+        for job in all_jobs:
+            by_source.setdefault(job.get('source', ''), []).append(job)
+        for jobs in by_source.values():
+            jobs.sort(key=lambda x: x.get('matchScore', 70), reverse=True)
+
+        interleaved = []
+        source_lists = list(by_source.values())
+        i = 0
+        while len(interleaved) < 30 and i < max((len(jobs) for jobs in source_lists), default=0):
+            for jobs in source_lists:
+                if i < len(jobs):
+                    interleaved.append(jobs[i])
+                    if len(interleaved) >= 30:
+                        break
+            i += 1
+
+        return jsonify(interleaved[:30]), 200
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -932,9 +976,8 @@ def api_generate_latex_resume():
     job_description = data.get('jobDescription', '')
     latex_template = data.get('latexTemplate', '')
 
-    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        api_key = ''
+        return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
 
     try:
         from ai_engine import generate_latex_resume
@@ -954,9 +997,8 @@ def api_rewrite_section():
     job_description = data.get('jobDescription', '')
     custom_instruction = data.get('customInstruction', '')
 
-    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        api_key = ''
+        return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
 
     try:
         from ai_engine import rewrite_section
@@ -1017,9 +1059,8 @@ def api_generate_outreach():
     contact_about = data.get('contactAbout', '')
     passcode = request.headers.get('X-Passcode') or data.get('passcode', '')
 
-    # If api_key is missing, fall back to heuristic question solvers safely
     if not api_key:
-        api_key = ''
+        return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
 
     try:
         from ai_engine import generate_personalized_outreach
@@ -1265,11 +1306,39 @@ def proxy_job_page():
         import traceback; traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
+@app.route('/api/vault/encrypt', methods=['POST'])
+def api_vault_encrypt():
+    if not verify_request_user(request):
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.json or {}
+    fields = data.get('fields')
+    if not isinstance(fields, dict):
+        return jsonify({"error": "Missing fields object"}), 400
+    try:
+        return jsonify({"fields": vault.encrypt_fields(fields)}), 200
+    except RuntimeError as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/vault/decrypt', methods=['POST'])
+def api_vault_decrypt():
+    if not verify_request_user(request):
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.json or {}
+    fields = data.get('fields')
+    if not isinstance(fields, dict):
+        return jsonify({"error": "Missing fields object"}), 400
+    try:
+        return jsonify({"fields": vault.decrypt_fields(fields)}), 200
+    except RuntimeError as e:
+        return jsonify({"error": str(e)}), 500
+
+
 @app.route('/api/job-watchlist', methods=['GET'])
 def api_job_watchlist_get():
-    user_id = request.args.get('userId')
+    user_id = verify_request_user(request)
     if not user_id:
-        return jsonify({"error": "Missing userId"}), 400
+        return jsonify({"error": "Unauthorized"}), 401
     try:
         from firestore_client import get_watchlist
         return jsonify(get_watchlist(user_id)), 200
@@ -1279,11 +1348,11 @@ def api_job_watchlist_get():
 
 @app.route('/api/job-watchlist/add', methods=['POST'])
 def api_job_watchlist_add():
-    data = request.json or {}
-    user_id = data.get('userId')
-    company_input = data.get('companyInput', '').strip()
+    user_id = verify_request_user(request)
     if not user_id:
-        return jsonify({"error": "Missing userId"}), 400
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.json or {}
+    company_input = data.get('companyInput', '').strip()
     if not company_input:
         return jsonify({"error": "Missing companyInput"}), 400
     try:
@@ -1308,9 +1377,9 @@ def api_job_watchlist_add():
 
 @app.route('/api/job-watchlist/<company_id>', methods=['DELETE'])
 def api_job_watchlist_remove(company_id):
-    user_id = request.args.get('userId')
+    user_id = verify_request_user(request)
     if not user_id:
-        return jsonify({"error": "Missing userId"}), 400
+        return jsonify({"error": "Unauthorized"}), 401
     try:
         from firestore_client import remove_from_watchlist
         return jsonify(remove_from_watchlist(user_id, company_id)), 200
@@ -1320,9 +1389,9 @@ def api_job_watchlist_remove(company_id):
 
 @app.route('/api/discover-jobs/feed', methods=['GET'])
 def api_discover_jobs_feed():
-    user_id = request.args.get('userId')
+    user_id = verify_request_user(request)
     if not user_id:
-        return jsonify({"error": "Missing userId"}), 400
+        return jsonify({"error": "Unauthorized"}), 401
     try:
         from firestore_client import get_feed
         limit = int(request.args.get('limit', 100))
@@ -1336,10 +1405,9 @@ def api_discover_jobs_run_for_user():
     # Manual "Check Now" button in the UI -- scoped to just the calling
     # user's own watchlist, so (unlike /run) it's safe without the shared
     # scheduler secret.
-    data = request.json or {}
-    user_id = data.get('userId')
+    user_id = verify_request_user(request)
     if not user_id:
-        return jsonify({"error": "Missing userId"}), 400
+        return jsonify({"error": "Unauthorized"}), 401
     try:
         from firestore_client import get_watchlist, filter_new_jobs
         from job_discovery import fetch_company_jobs
@@ -1356,11 +1424,13 @@ def api_discover_jobs_run_for_user():
 
 @app.route('/api/discover-jobs/mark-applied', methods=['POST'])
 def api_discover_jobs_mark_applied():
+    user_id = verify_request_user(request)
+    if not user_id:
+        return jsonify({"error": "Unauthorized"}), 401
     data = request.json or {}
-    user_id = data.get('userId')
     job_id = data.get('jobId')
-    if not user_id or not job_id:
-        return jsonify({"error": "Missing userId or jobId"}), 400
+    if not job_id:
+        return jsonify({"error": "Missing jobId"}), 400
     try:
         from firestore_client import mark_job_applied
         mark_job_applied(user_id, job_id)
@@ -1405,10 +1475,10 @@ def api_discover_jobs_run():
 
 @app.route('/api/inbox/alias', methods=['GET'])
 def api_inbox_alias():
-    user_id = request.args.get('userId')
-    candidate_name = request.args.get('candidateName', '')
+    user_id = verify_request_user(request)
     if not user_id:
-        return jsonify({"error": "Missing userId"}), 400
+        return jsonify({"error": "Unauthorized"}), 401
+    candidate_name = request.args.get('candidateName', '')
     try:
         from firestore_client import get_or_create_inbox_alias
         alias = get_or_create_inbox_alias(user_id, candidate_name)
@@ -1419,10 +1489,10 @@ def api_inbox_alias():
 
 @app.route('/api/inbox/messages', methods=['GET'])
 def api_inbox_messages():
-    user_id = request.args.get('userId')
-    category = request.args.get('category')
+    user_id = verify_request_user(request)
     if not user_id:
-        return jsonify({"error": "Missing userId"}), 400
+        return jsonify({"error": "Unauthorized"}), 401
+    category = request.args.get('category')
     try:
         from firestore_client import get_inbox_messages
         messages = get_inbox_messages(user_id, category=category)

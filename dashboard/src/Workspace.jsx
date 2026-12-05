@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { authedFetch } from './firebase.js';
 
 const PROXY_API_BASE_URL =
   typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
@@ -12,7 +13,7 @@ const PROXY_API_BASE_URL =
 // means only our own proxy response can receive it.
 const PROXY_IFRAME_ORIGIN = new URL(PROXY_API_BASE_URL).origin;
 
-export default function HumanInTheMiddleWorkspace({ activeProfile, apiKey }) {
+export default function HumanInTheMiddleWorkspace({ activeProfile, apiKey, firebaseConfig }) {
   const urlParams = new URLSearchParams(window.location.search);
   const targetUrl = urlParams.get('url') || "https://boards.greenhouse.io/cloudflare/jobs/7695702";
   const jobTitle = urlParams.get('title') || "Software Engineer";
@@ -124,7 +125,7 @@ export default function HumanInTheMiddleWorkspace({ activeProfile, apiKey }) {
     }
     setSubmittingApplication(true);
     try {
-      const res = await fetch(`${PROXY_API_BASE_URL}/api/discover-jobs/mark-applied`, {
+      const res = await authedFetch(firebaseConfig, `${PROXY_API_BASE_URL}/api/discover-jobs/mark-applied`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId, jobId }),

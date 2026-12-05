@@ -58,6 +58,7 @@ import {
   loadFromCloud,
   saveToCloud,
   signOutUser,
+  authedFetch,
 } from "./firebase.js";
 import AuthPage from "./components/AuthPage.jsx";
 import ProfileEditor, { computeProfileCompleteness } from "./components/ProfileEditor.jsx";
@@ -69,6 +70,7 @@ import TrackerInbox from "./components/TrackerInbox.jsx";
 import ApplicationReviewPage from "./components/ApplicationReviewPage.jsx";
 import AssistantPanel from "./components/AssistantPanel.jsx";
 import OnboardingWizard from "./components/OnboardingWizard.jsx";
+import ExtensionInstructionsModal from "./components/ExtensionInstructionsModal.jsx";
 import LiveApplyPage from "./components/LiveApplyPage.jsx";
 const API_BASE_URL =
     typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") ? "http://localhost:5005" : "https://ai-apply-backend-6qcy7wtvma-uc.a.run.app",
@@ -787,6 +789,51 @@ const DEFAULT_FIREBASE_CONFIG = JSON.stringify({
   appId: "1:519819982595:web:15781569b4b4c2515bdb36",
 });
 
+// Shared by the load and save effects below: extracts every sensitive
+// value out of the cloud-sync payload (each profile's own
+// applicationDefaults.atsAccountPassword, plus the top-level Gemini
+// apiKey), sends them to the backend vault in ONE batched round trip
+// (encrypt on save, decrypt on load -- same shape either direction, just a
+// different endpoint), and rebuilds the payload with the transformed
+// values back in place. Everything else in the payload passes through
+// completely untouched. Returns the original data unchanged (no network
+// call at all) when there's nothing sensitive present, so an empty/fresh
+// profile never pays for a round trip it doesn't need.
+async function transformSensitiveFields(firebaseConfig, data, endpointPath) {
+  const fieldMap = {};
+  (data.profiles || []).forEach((p, i) => {
+    const pw = p?.applicationDefaults?.atsAccountPassword;
+    if (pw) fieldMap[`profile_${i}_atsAccountPassword`] = pw;
+  });
+  if (data.apiKey) fieldMap.apiKey = data.apiKey;
+  if (Object.keys(fieldMap).length === 0) return data;
+
+  const res = await authedFetch(firebaseConfig, `${API_BASE_URL}${endpointPath}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: fieldMap }),
+  });
+  if (!res.ok) {
+    throw new Error(`Vault request failed (${endpointPath}): ${res.status}`);
+  }
+  const { fields: transformed } = await res.json();
+
+  const newProfiles = (data.profiles || []).map((p, i) => {
+    const key = `profile_${i}_atsAccountPassword`;
+    if (!(key in transformed)) return p;
+    return {
+      ...p,
+      applicationDefaults: { ...p.applicationDefaults, atsAccountPassword: transformed[key] },
+    };
+  });
+
+  return {
+    ...data,
+    profiles: newProfiles,
+    apiKey: transformed.apiKey !== undefined ? transformed.apiKey : data.apiKey,
+  };
+}
+
 function App() {
   if (window.location.pathname === '/workspace') {
     // This branch returns before any hooks run, so it can't read the
@@ -806,6 +853,7 @@ function App() {
       <Workspace
         activeProfile={resolvedProfile}
         apiKey={localStorage.getItem("ai_apply_api_key") || ""}
+        firebaseConfig={localStorage.getItem("ai_apply_firebase_config") || DEFAULT_FIREBASE_CONFIG}
       />
     );
   }
@@ -813,16 +861,16 @@ function App() {
 
   // Multi-Page URL Route Map
   const routeMap = {
-    "/": { view: "landing", activeTab: "overview", title: "CareerCraft | AI Job Application Assistant" },
-    "/dashboard": { view: "dashboard", activeTab: "overview", title: "Overview Dashboard | CareerCraft" },
-    "/jobs": { view: "dashboard", activeTab: "job-board", title: "Auto-Apply Feed | CareerCraft" },
-    "/profile": { view: "dashboard", activeTab: "profile", title: "Personal Profile Editor | CareerCraft" },
-    "/tailor": { view: "dashboard", activeTab: "tailoring-workspace", title: "Resume Tailoring Studio | CareerCraft" },
-    "/recruiter": { view: "dashboard", activeTab: "recruiter", title: "Recruiter AI Workspace | CareerCraft" },
-    "/tracker": { view: "dashboard", activeTab: "tracker", title: "Application Tracker | CareerCraft" },
-    "/interview": { view: "dashboard", activeTab: "mock-coach", title: "Mock Interview Coach | CareerCraft" },
-    "/templates": { view: "dashboard", activeTab: "career-templates", title: "Career Templates | CareerCraft" },
-    "/settings": { view: "dashboard", activeTab: "settings", title: "AI & BYOK Settings | CareerCraft" },
+    "/": { view: "landing", activeTab: "overview", title: "AI-Apply Pro | AI Job Application Assistant" },
+    "/dashboard": { view: "dashboard", activeTab: "overview", title: "Overview Dashboard | AI-Apply Pro" },
+    "/jobs": { view: "dashboard", activeTab: "job-board", title: "Auto-Apply Feed | AI-Apply Pro" },
+    "/profile": { view: "dashboard", activeTab: "profile", title: "Personal Profile Editor | AI-Apply Pro" },
+    "/tailor": { view: "dashboard", activeTab: "tailoring-workspace", title: "Resume Tailoring Studio | AI-Apply Pro" },
+    "/recruiter": { view: "dashboard", activeTab: "recruiter", title: "Recruiter AI Workspace | AI-Apply Pro" },
+    "/tracker": { view: "dashboard", activeTab: "tracker", title: "Application Tracker | AI-Apply Pro" },
+    "/interview": { view: "dashboard", activeTab: "mock-coach", title: "Mock Interview Coach | AI-Apply Pro" },
+    "/templates": { view: "dashboard", activeTab: "career-templates", title: "Career Templates | AI-Apply Pro" },
+    "/settings": { view: "dashboard", activeTab: "settings", title: "AI & BYOK Settings | AI-Apply Pro" },
   };
 
   const getInitialRoute = () => {
@@ -999,13 +1047,24 @@ function App() {
     if (!startRes.ok || !startData.executionId) {
       return { __pollFailed: true, error: startData.error || "Couldn't start the application." };
     }
-    while (true) {
+    // Bounded, not `while (true)` -- confirmed real: if the backend
+    // execution thread ever hangs or dies without updating its own status
+    // (an unexpected exception path inside submit_application_headless, or
+    // a genuinely stuck real-site automation step), an unbounded loop here
+    // polls forever with no way for the user to tell "stuck" from "just
+    // slow" -- the button just says "Retrying..." indefinitely. A real run
+    // is typically 30-90s per the comment above; 4 minutes is generous
+    // headroom, not a normal wait.
+    const POLL_TIMEOUT_MS = 4 * 60 * 1000;
+    const deadline = Date.now() + POLL_TIMEOUT_MS;
+    while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 1200));
       const statusRes = await fetch(`${API_BASE_URL}/api/auto-apply/status/${startData.executionId}`);
       const statusData = await statusRes.json();
       if (statusData.status === "completed") return statusData.result || {};
       if (statusData.status === "failed") return { __pollFailed: true, error: statusData.error || statusData.message || "Application failed." };
     }
+    return { __pollFailed: true, error: "This application is taking much longer than usual and may be stuck. Please try again." };
   };
 
   const runAutoApplySubmit = async (item, profileForRequest) => {
@@ -1888,7 +1947,37 @@ function App() {
       if (!firebaseConfig || !user) return;
       (async () => {
         try {
-          const W = await loadFromCloud(firebaseConfig, "users", user.uid);
+          // ai_apply_users, not users: `users/{uid}` is a collection shared
+          // with another product on this same Firebase project and is
+          // publicly readable by any authenticated user of that project
+          // (see dashboard/firestore.rules) -- this app's data must live in
+          // its own owner-only collection instead. One-time fallback below
+          // migrates anyone whose data still only exists under the old,
+          // exposed collection (from before this fix) into the correct one;
+          // once ai_apply_users has data for a uid, this branch never runs
+          // for them again.
+          let W = await loadFromCloud(firebaseConfig, "ai_apply_users", user.uid);
+          if (!W) {
+            const legacy = await loadFromCloud(firebaseConfig, "users", user.uid);
+            if (legacy) {
+              W = legacy;
+              saveToCloud(firebaseConfig, "ai_apply_users", user.uid, legacy).catch((err) =>
+                console.warn("[Firebase] Legacy-collection migration save failed: ", err),
+              );
+            }
+          }
+          // Decrypt atsAccountPassword/apiKey back to plaintext right here,
+          // at the load boundary -- everything downstream of this point
+          // (React state, localStorage, the extension sync, ProfileEditor,
+          // automation_engine.py) keeps working with plaintext exactly as
+          // before, completely unchanged.
+          if (W) {
+            try {
+              W = await transformSensitiveFields(firebaseConfig, W, "/api/vault/decrypt");
+            } catch (decErr) {
+              console.warn("[Firebase] Vault decrypt failed, using cloud values as-is: ", decErr);
+            }
+          }
           W &&
             (console.log("[Firebase] Successfully retrieved cloud data."),
             W.profiles && Array.isArray(W.profiles) && setProfiles(W.profiles),
@@ -1910,13 +1999,23 @@ function App() {
       const D = setTimeout(async () => {
         setCloudSyncing(!0);
         try {
-          (await saveToCloud(firebaseConfig, "users", user.uid, {
+          const plaintextPayload = {
             profiles: profiles,
             activeProfileId: activeProfileId,
             applications: applications,
             autoApplyQueue: autoApplyQueue,
             apiKey: apiKey,
-          }),
+          };
+          // Encrypt atsAccountPassword/apiKey right before they leave the
+          // browser -- if this fails (backend unreachable, token expired),
+          // do NOT fall back to writing plaintext; skip this save cycle and
+          // let the next debounce pick it up instead.
+          const encryptedPayload = await transformSensitiveFields(
+            firebaseConfig,
+            plaintextPayload,
+            "/api/vault/encrypt",
+          );
+          (await saveToCloud(firebaseConfig, "ai_apply_users", user.uid, encryptedPayload),
             console.log("[Firebase Cloud Sync] Auto-saved changes."));
         } catch (W) {
           console.warn("[Firebase] Save failed: ", W);
@@ -3124,7 +3223,8 @@ function App() {
     loadWatchlist = async () => {
       if (!user || !user.uid) return;
       try {
-        const D = await fetch(
+        const D = await authedFetch(
+          firebaseConfig,
           `${API_BASE_URL}/api/job-watchlist?userId=${encodeURIComponent(user.uid)}`,
         );
         if (D.ok) setWatchlist(await D.json());
@@ -3136,7 +3236,8 @@ function App() {
       if (!user || !user.uid) return;
       setLoadingFeed(!0);
       try {
-        const D = await fetch(
+        const D = await authedFetch(
+          firebaseConfig,
           `${API_BASE_URL}/api/discover-jobs/feed?userId=${encodeURIComponent(user.uid)}&limit=100`,
         );
         if (D.ok) setDiscoveredFeed(await D.json());
@@ -3155,7 +3256,7 @@ function App() {
       if (!D) return;
       setAddingToWatchlist(!0);
       try {
-        const W = await fetch(`${API_BASE_URL}/api/job-watchlist/add`, {
+        const W = await authedFetch(firebaseConfig, `${API_BASE_URL}/api/job-watchlist/add`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ userId: user.uid, companyInput: D }),
@@ -3178,7 +3279,8 @@ function App() {
     handleRemoveFromWatchlist = async (D) => {
       if (!user || !user.uid) return;
       try {
-        const W = await fetch(
+        const W = await authedFetch(
+          firebaseConfig,
           `${API_BASE_URL}/api/job-watchlist/${D}?userId=${encodeURIComponent(user.uid)}`,
           { method: "DELETE" },
         );
@@ -3191,7 +3293,7 @@ function App() {
       if (!user || !user.uid) return;
       setCheckingNow(!0);
       try {
-        const D = await fetch(`${API_BASE_URL}/api/discover-jobs/run-for-user`, {
+        const D = await authedFetch(firebaseConfig, `${API_BASE_URL}/api/discover-jobs/run-for-user`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ userId: user.uid }),
@@ -8322,6 +8424,7 @@ function App() {
           }}
         />
       )}
+      {showExtensionModal && <ExtensionInstructionsModal onClose={() => setShowExtensionModal(false)} />}
     </>
   );
 }

@@ -5,6 +5,24 @@
   if (window.__tsenta_initialized) return;
   window.__tsenta_initialized = true;
 
+  // Lets the dashboard (running in the page's own JS world, which this
+  // isolated-world content script can't touch via `window.x = ...`) detect
+  // whether the extension is actually installed and active, so onboarding
+  // can show real connection status instead of silently failing to autofill
+  // later. The DOM is the one thing both worlds share -- an attribute plus
+  // a CustomEvent covers both "dashboard already mounted and is listening"
+  // and "dashboard mounts after this line runs and checks on mount."
+  try {
+    document.documentElement.setAttribute(
+      "data-ai-apply-extension-active",
+      chrome.runtime.getManifest().version,
+    );
+    document.dispatchEvent(new CustomEvent("ai-apply-extension-ready"));
+  } catch (e) {
+    // Non-fatal -- worst case, the dashboard's detection just times out and
+    // shows "not detected" instead of crashing anything.
+  }
+
   // Tracks exactly which fields OUR code actually set a value on, as opposed
   // to every input/select/textarea that merely happens to have a non-empty
   // value on the page (confirmed real: on a job-search listing page with no
@@ -338,8 +356,23 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     // already uses for radio/select questions) finds the real question
     // text instead.
     let node = el.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset') || el.closest("div");
-    for (let i = 0; i < 4 && node; i++) {
-      const text = (node.innerText || "").trim().replace(/\s+/g, " ");
+    for (let i = 0; i < 6 && node; i++) {
+      // A react-select-style combobox (not a native <select>, so the
+      // optionLabels-stripping trick getGroupQuestionText's <select> callers
+      // use doesn't apply) renders its own "Select..." placeholder as real
+      // visible text in EVERY wrapper div around the input -- confirmed real
+      // on a live GitLab/Greenhouse posting, where that made this loop return
+      // "Select..." as the "question" for every one of 5 required comboboxes
+      // instead of climbing the extra level or two to their real question
+      // text (which itself often has "Select..." appended right after it,
+      // e.g. "What is your current country of residence?*\nSelect...").
+      // Stripping the placeholder phrase (not just checking full-string
+      // equality) handles both: skip pure-placeholder ancestors entirely,
+      // and clean the placeholder suffix off the real question once found.
+      const text = (node.innerText || "")
+        .replace(/select\.\.\.|choose one\.\.\.|please select\.\.\./gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
       if (text.length >= 8 && text.length < 500) return text;
       node = node.parentElement;
     }
@@ -539,7 +572,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   // string-matched would silently corrupt an unrelated field). Gives up
   // and returns an empty array after ~1.5s if nothing scoped ever renders,
   // which the caller treats as "leave this field blank".
-  async function waitForComboboxOptions(comboInput, maxMs = 1500) {
+  async function waitForComboboxOptions(comboInput, maxMs = 3000) {
     const getScoped = () => {
       const idScoped = comboInput.id
         ? [...document.querySelectorAll(`[id^="react-select-${CSS.escape(comboInput.id)}-option"]`)]
@@ -708,13 +741,25 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       comboInput.dispatchEvent(new MouseEvent("click", { ...base, buttons: 0 }));
 
       const optionEls = await waitForComboboxOptions(comboInput);
-      if (!optionEls.length) continue; // never rendered -- leave blank rather than guess
+      if (!optionEls.length) {
+        // Confirmed real on a live GitLab posting: react-select's listbox
+        // can simply render slower than this wait for a field further down
+        // a long form, leaving the combobox stuck OPEN (aria-expanded still
+        // "true") with nothing selected once this loop moves on -- Escape
+        // closes it cleanly instead of leaving a dangling open dropdown
+        // that a later scanAndFillAllFields pass, or the candidate, would
+        // otherwise have to deal with.
+        comboInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        continue; // never rendered -- leave blank rather than guess
+      }
       const optionLabels = optionEls.map((o) => o.innerText.trim());
       const match = matchOptionForDefault(storedValue, optionLabels);
       const idx = optionLabels.indexOf(match);
       if (idx !== -1) {
         optionEls[idx].click();
         markFilled(comboInput);
+      } else {
+        comboInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       }
     }
 
@@ -1728,6 +1773,15 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       // out of scope). Treating each one as its own blocking field would
       // mean 'auto' mode could never submit a form that has one at all.
       if (el.disabled || ["hidden", "submit", "button", "file", "checkbox"].includes(el.type)) return;
+      // react-select-style combobox libraries (Greenhouse's own custom
+      // questions included) commonly render an invisible sibling input
+      // purely so the browser's native `required` validation has something
+      // to attach to -- confirmed real on a live GitLab posting: a
+      // `class="...-requiredInput"` text input next to every combobox,
+      // itself carrying `required`, with no id/name of its own. It isn't a
+      // second real question -- without this, every such combobox reported
+      // as TWO unfilled required fields sharing the same climbed label text.
+      if (/-requiredInput\b/.test(el.className || "")) return;
       const isRequired = el.required || el.getAttribute("aria-required") === "true";
       if (!isRequired) return;
 
@@ -1795,6 +1849,23 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       }
 
       unresolved.push({ label: label || "(unlabeled required field)", type, options });
+    });
+    // Some real forms genuinely have several distinct required fields that
+    // all carry the identical label text (confirmed real: a LinkedIn-style
+    // "Email or phone" contact-method block with multiple required inputs,
+    // each with that exact placeholder as its only label) -- without this,
+    // CompleteProfileModal renders several indistinguishable rows with the
+    // same caption and no way to tell which answer goes where. Number only
+    // the labels that actually repeat, leaving every uniquely-labeled field
+    // untouched.
+    const labelCounts = {};
+    unresolved.forEach((f) => { labelCounts[f.label] = (labelCounts[f.label] || 0) + 1; });
+    const seenSoFar = {};
+    unresolved.forEach((f) => {
+      if (labelCounts[f.label] > 1) {
+        seenSoFar[f.label] = (seenSoFar[f.label] || 0) + 1;
+        f.label = `${f.label} (${seenSoFar[f.label]} of ${labelCounts[f.label]})`;
+      }
     });
     return unresolved;
   }

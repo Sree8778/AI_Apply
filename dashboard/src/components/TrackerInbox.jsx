@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Copy as IconCopy, RefreshCw as IconRefresh } from "lucide-react";
 import TrackerPipeline from "./TrackerPipeline.jsx";
+import { authedFetchAsUser } from "../firebase.js";
 
 const CATEGORIES = ["All", "Verification", "Rejection", "Interview", "Assessment", "Reminder", "Offer", "Applied", "Other"];
 
@@ -39,7 +40,7 @@ export default function TrackerInbox({ apiBaseUrl, user, activeProfile, applicat
   const loadAlias = useCallback(async () => {
     if (!uid) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/inbox/alias?userId=${encodeURIComponent(uid)}&candidateName=${encodeURIComponent(candidateName)}`);
+      const res = await authedFetchAsUser(user, `${apiBaseUrl}/api/inbox/alias?userId=${encodeURIComponent(uid)}&candidateName=${encodeURIComponent(candidateName)}`);
       const data = await res.json();
       if (res.ok) {
         setAlias(data.alias || "");
@@ -57,7 +58,7 @@ export default function TrackerInbox({ apiBaseUrl, user, activeProfile, applicat
     setLoading(true);
     try {
       const categoryParam = activeCategory !== "All" ? `&category=${encodeURIComponent(activeCategory)}` : "";
-      const res = await fetch(`${apiBaseUrl}/api/inbox/messages?userId=${encodeURIComponent(uid)}${categoryParam}`);
+      const res = await authedFetchAsUser(user, `${apiBaseUrl}/api/inbox/messages?userId=${encodeURIComponent(uid)}${categoryParam}`);
       const data = await res.json();
       if (res.ok) setMessages(data.messages || []);
     } catch (err) {

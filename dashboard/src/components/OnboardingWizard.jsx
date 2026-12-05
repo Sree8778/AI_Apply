@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { toast } from "sonner";
-import { ArrowLeft as IconArrowLeft, Copy as IconCopy, Eye as IconEye, EyeOff as IconEyeOff, RefreshCw as IconRefresh } from "lucide-react";
+import { ArrowLeft as IconArrowLeft, Copy as IconCopy, Eye as IconEye, EyeOff as IconEyeOff, RefreshCw as IconRefresh, CheckCircle2 as IconCheckCircle, PuzzleIcon as IconPuzzle } from "lucide-react";
+import { useExtensionStatus } from "../useExtensionStatus.js";
 import {
   WORK_AUTH_BASIS_OPTIONS,
   SPONSORSHIP_OPTIONS,
@@ -19,6 +20,7 @@ const STEP_TITLES = [
   "A few last questions.",
   "Set a password for sites that ask",
   "How should we apply?",
+  "Connect your browser extension",
 ];
 const TOTAL_STEPS = STEP_TITLES.length;
 
@@ -576,14 +578,82 @@ export default function OnboardingWizard({ profile, onComplete, apiBaseUrl, apiK
                   </div>
                 </div>
 
-                <button onClick={finish} className="btn btn-primary" style={{ marginTop: "24px", padding: "12px 24px" }}>
-                  {"Finish setup"}
+                <button onClick={goNext} className="btn btn-primary" style={{ marginTop: "24px", padding: "12px 24px" }}>
+                  {"Continue"}
                 </button>
               </div>
             )}
+
+            {step === 7 && <ExtensionConnectStep onFinish={finish} />}
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Everything above this point works from the profile alone -- but none of it
+// matters if the browser extension isn't actually installed, since that's
+// what performs the real autofill on job sites. This is the step that used
+// to not exist: a user could finish the whole wizard, land on the
+// dashboard, and only discover autofill "just doesn't work" the first time
+// they tried it on a real job posting. Detection is via useExtensionStatus
+// (content.js marks the shared DOM on load); there's deliberately no
+// install-CTA link here yet -- the extension isn't on the Chrome Web Store
+// yet, so a real link isn't available, and a fake one would be worse than
+// none.
+function ExtensionConnectStep({ onFinish }) {
+  const { status, recheck } = useExtensionStatus();
+  const labelStyle = { fontSize: "11px", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.4px", color: "var(--text-muted)" };
+
+  return (
+    <div>
+      <div style={labelStyle}>{"BROWSER EXTENSION"}</div>
+      <h2 style={{ fontSize: "26px", fontWeight: "700", margin: "6px 0 8px" }}>{STEP_TITLES[7]}</h2>
+      <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "20px" }}>
+        {"Everything so far is your profile. The extension is what actually fills the forms on job sites -- without it, autofill won't do anything."}
+      </p>
+
+      <div
+        style={{
+          border: `1px solid ${status === "installed" ? "var(--success)" : "var(--border-color)"}`,
+          borderRadius: "10px",
+          padding: "24px",
+          display: "flex",
+          alignItems: "center",
+          gap: "16px",
+          background: status === "installed" ? "#ecfdf5" : "transparent",
+        }}
+      >
+        {status === "installed" ? (
+          <IconCheckCircle size={28} color="var(--success)" />
+        ) : (
+          <IconPuzzle size={28} color="var(--text-muted)" />
+        )}
+        <div style={{ flex: 1 }}>
+          <div style={{ fontWeight: "700", fontSize: "15px" }}>
+            {status === "checking" && "Checking for the extension..."}
+            {status === "installed" && "Extension connected"}
+            {status === "not-installed" && "Extension not detected"}
+          </div>
+          <div style={{ fontSize: "12.5px", color: "var(--text-muted)", marginTop: "4px" }}>
+            {status === "checking" && "This only takes a second."}
+            {status === "installed" && "You're ready to autofill real applications."}
+            {status === "not-installed" &&
+              "Install the AI-Apply extension, then come back to this tab and click Recheck (or just reload the page)."}
+          </div>
+        </div>
+        {status === "not-installed" && (
+          <button onClick={recheck} className="btn btn-secondary" style={{ display: "flex", alignItems: "center", gap: "6px", padding: "8px 14px" }}>
+            <IconRefresh size={13} />
+            {"Recheck"}
+          </button>
+        )}
+      </div>
+
+      <button onClick={onFinish} className="btn btn-primary" style={{ marginTop: "24px", padding: "12px 24px" }}>
+        {status === "installed" ? "Finish setup" : "Finish setup anyway"}
+      </button>
     </div>
   );
 }

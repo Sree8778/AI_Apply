@@ -83,10 +83,10 @@ export default function AuthPage({ firebaseConfig, onLoginSuccess, onSkipAuth })
             <ShieldCheck size={32} />
           </div>
           <h1 style={{ margin: '0 0 8px 0', fontSize: '28px', fontWeight: '800', letterSpacing: '-0.02em', background: 'linear-gradient(to right, #ffffff, #a1a1aa)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-            CareerCraft Workspace
+            AI-Apply Pro
           </h1>
           <p style={{ margin: 0, fontSize: '13px', color: '#a1a1aa', lineHeight: '1.4' }}>
-            AI-driven job application suite with client-side Firestore synchronization
+            Sign in to sync your profile and applications across devices
           </p>
         </div>
 

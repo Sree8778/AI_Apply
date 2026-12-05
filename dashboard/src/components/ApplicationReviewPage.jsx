@@ -7,6 +7,7 @@ import {
   EyeOff as IconEyeOff,
   Mail as IconMail,
 } from "lucide-react";
+import { authedFetchAsUser } from "../firebase.js";
 
 // Light keyword classifier so the Form tab reads like sections instead of a
 // flat list. Deliberately simple -- we only know the ATS's raw field labels
@@ -83,7 +84,7 @@ export default function ApplicationReviewPage({
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`${apiBaseUrl}/api/inbox/messages?userId=${encodeURIComponent(user.uid)}`);
+        const res = await authedFetchAsUser(user, `${apiBaseUrl}/api/inbox/messages?userId=${encodeURIComponent(user.uid)}`);
         const data = await res.json();
         if (cancelled || !res.ok) return;
         const needle = item.company.toLowerCase();
