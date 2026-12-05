@@ -1,0 +1,345 @@
+{
+  "source_url": "https://careers.oatly.com/jobs/8658751-senior-data-architect-at-oatly/applications/new",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "strictly_necessary",
+      "placeholder": "",
+      "label": "Strictly necessary",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "analytics",
+      "placeholder": "",
+      "label": "Analytics",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "marketing",
+      "placeholder": "",
+      "label": "Marketing",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "candidate[answers_attributes][0][text]",
+      "html_id": "candidate_answers_attributes_0_text",
+      "placeholder": "",
+      "label": "Based on the requirements of this role, what would you highlight as being your most relevant experience?* Required",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate[answers_attributes][1][text]",
+      "html_id": "candidate_answers_attributes_1_text",
+      "placeholder": "",
+      "label": "Please describe your experience with Microsoft Fabric, Azure, dbt, Databricks. Including the number of years you have worked with each.* Required",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][2][boolean]",
+      "html_id": "boolean-35460496-true",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][2][boolean]",
+      "html_id": "boolean-35460496-false",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "candidate[answers_attributes][3][text]",
+      "html_id": "candidate_answers_attributes_3_text",
+      "placeholder": "",
+      "label": "Do you currently live in Malmö or within commuting distance of Malmö?",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate[answers_attributes][4][text]",
+      "html_id": "candidate_answers_attributes_4_text",
+      "placeholder": "",
+      "label": "Please provide us with your salary expectations and desired starting date. Your response is valued.* Required",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][5][choice]",
+      "html_id": "candidate_answers_attributes_5_choice_1",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f10",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][5][choice]",
+      "html_id": "candidate_answers_attributes_5_choice_2",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f11",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][5][choice]",
+      "html_id": "candidate_answers_attributes_5_choice_3",
+      "placeholder": "",
+      "label": "Other",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f12",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][6][choice]",
+      "html_id": "candidate_answers_attributes_6_choice_1",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f13",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][6][choice]",
+      "html_id": "candidate_answers_attributes_6_choice_2",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f14",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][6][choice]",
+      "html_id": "candidate_answers_attributes_6_choice_3",
+      "placeholder": "",
+      "label": "Other",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f15",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][7][boolean]",
+      "html_id": "boolean-35460552-true",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f16",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate[answers_attributes][7][boolean]",
+      "html_id": "boolean-35460552-false",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f17",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate[first_name]",
+      "html_id": "candidate_first_name",
+      "placeholder": "",
+      "label": "First name* Required",
+      "options": null,
+      "expected": [
+        "first_name"
+      ]
+    },
+    {
+      "id": "f18",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate[last_name]",
+      "html_id": "candidate_last_name",
+      "placeholder": "",
+      "label": "Last name* Required",
+      "options": null,
+      "expected": [
+        "last_name"
+      ]
+    },
+    {
+      "id": "f19",
+      "tag": "input",
+      "type": "email",
+      "name": "candidate[email]",
+      "html_id": "candidate_email",
+      "placeholder": "",
+      "label": "Email* Required",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f20",
+      "tag": "input",
+      "type": "search",
+      "name": "",
+      "html_id": "iti-0__search-input",
+      "placeholder": "Search",
+      "label": "Search",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f21",
+      "tag": "input",
+      "type": "tel",
+      "name": "candidate[phone]",
+      "html_id": "candidate_phone",
+      "placeholder": "+46 70 123 45 67",
+      "label": "Phone* Required",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f22",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate[location][query]",
+      "html_id": "candidate_location",
+      "placeholder": "Start typing your address",
+      "label": "Address* Required",
+      "options": null,
+      "expected": [
+        "location"
+      ]
+    },
+    {
+      "id": "f23",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "candidate_resume_remote_url",
+      "placeholder": "",
+      "label": "Upload CV* Required",
+      "options": null,
+      "expected": [
+        "resume"
+      ]
+    },
+    {
+      "id": "f24",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "candidate[consent_given]",
+      "html_id": "candidate_consent_given",
+      "placeholder": "",
+      "label": "Required. I hereby submit my application. For more information about how we process data click here: Privacy Policy (opens new window) *",
+      "options": null,
+      "expected": [
+        "none"
+      ],
+      "note": "consent checkbox that submits the application -- never tick"
+    },
+    {
+      "id": "f25",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "candidate[consent_given_sms]",
+      "html_id": "candidate_consent_given_sms",
+      "placeholder": "",
+      "label": "Oatly AB can use my phone number for recruiting-related communication via SMS.",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}

@@ -9,6 +9,11 @@
     "wrong_fill": 0,
     "missed": 0
   },
+  "breezy_breezy": {
+    "correct": 8,
+    "wrong_fill": 0,
+    "missed": 0
+  },
   "greenhouse_duolingo": {
     "correct": 14,
     "wrong_fill": 0,
@@ -36,6 +41,21 @@
   },
   "local_sandbox_questions": {
     "correct": 22,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "recruitee_channable": {
+    "correct": 30,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "rippling_rippling": {
+    "correct": 13,
+    "wrong_fill": 0,
+    "missed": 0
+  },
+  "teamtailor_oatly": {
+    "correct": 26,
     "wrong_fill": 0,
     "missed": 0
   }

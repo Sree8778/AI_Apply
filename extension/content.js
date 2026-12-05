@@ -255,13 +255,30 @@
       // it is not the application's resume field.
       .filter((el) => !el.closest('[class*="autofill" i]'))
       .filter((el) => !(el.files && el.files.length)); // never replace a user's own choice
-    const keyed = inputs.map((el) => ({ el, key: `${getFieldTextKey(el)} ${(el.accept || "").toLowerCase()}` }));
+    const keyed = inputs.map((el) => ({ el, key: `${getFieldTextKey(el)} ${uploadContextText(el)} ${(el.accept || "").toLowerCase()}` }));
     const explicit = keyed.filter(({ key }) => RESUME_INPUT_RE.test(key) && !/cover.?letter/.test(key));
     if (explicit.length) return explicit.map(({ el }) => el);
     // Nothing says "resume": a single remaining generic upload ("Attach a
     // file") is the resume on every real form seen so far.
     const generic = keyed.filter(({ key }) => !NON_RESUME_UPLOAD_RE.test(key));
     return generic.length === 1 ? [generic[0].el] : [];
+  }
+
+  // The text of the largest ancestor (up to 5 levels) that holds no form
+  // field other than THIS upload. Dropzones often show only "Drop or select
+  // (.pdf)" near the input, with the real "Résumé" / "Cover letter" heading a
+  // few levels up (seen on Rippling). Stopping before any ancestor with
+  // another field keeps a neighbour's label out (on Ashby, the "Cover
+  // letter" textarea next to the resume upload).
+  function uploadContextText(el) {
+    const FIELDS = 'input:not([type="hidden"]), textarea, select';
+    let text = "";
+    let node = el.parentElement;
+    for (let i = 0; i < 5 && node && node !== document.body; i++, node = node.parentElement) {
+      if (Array.from(node.querySelectorAll(FIELDS)).some((f) => f !== el)) break;
+      text = (node.innerText || "").slice(0, 300);
+    }
+    return text.toLowerCase();
   }
 
   function attachResumeFiles() {
@@ -409,6 +426,11 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
 
   // Yes/No style questions that mention a location without asking for one.
   const LOCATION_QUESTION_EXCLUDE_RE = /sponsor|visa|relocat|authori[sz]ed|willing|commut|travel/;
+  // Ways a form asks where the candidate lives besides "location".
+  // ("\bcity\b" does not match "citizenship".)
+  const LOCATION_PHRASE_RE = /current city|city, state|\bcity\b|where do you live|where are you based|place of residence|home address|residential address/;
+  // A start date for THIS job (when the candidate could join), not a past one.
+  const FUTURE_START_RE = /desired|earliest|expect|salary|notice|(can|could) you (start|join)/;
 
   function formHasPasswordField(el) {
     const scope = el.form || document;
@@ -1195,18 +1217,44 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     const btns = Array.from(document.querySelectorAll('button, a, div[role="button"], span[role="button"]'));
     for (const b of btns) {
       if (expSatisfied && eduSatisfied) break;
-      const txt = (b.innerText || b.getAttribute('aria-label') || "").toLowerCase();
-      if (!(txt.includes("add") || txt.includes("+"))) continue;
+      const txt = (b.innerText || b.getAttribute('aria-label') || "").trim().toLowerCase();
+      // Short control labels only, and "add" as a word: substring matching
+      // also hit "address", "additional information" and "network".
+      if (txt.length > 40 || !(/\badd\b/.test(txt) || txt.startsWith("+"))) continue;
 
-      if (!expSatisfied && (txt.includes("experience") || txt.includes("work"))) {
+      if (!expSatisfied && /\b(experience|work|position|employment|job)\b/.test(txt)) {
         console.log("⚡ [EzMatch Engine] Clicking '+' experience button (have", currentExpBlocks, "/ need", expTarget, "):", b);
-        try { b.click(); } catch (e) {}
-        expSatisfied = true; // one click per pass; re-count on the next 2s tick once the DOM updates
-      } else if (!eduSatisfied && (txt.includes("education") || txt.includes("school"))) {
+        if (safeClick(b)) expSatisfied = true; // one click per pass; re-count on the next 2s tick once the DOM updates
+      } else if (!eduSatisfied && /\b(education|school|degree)\b/.test(txt)) {
         console.log("⚡ [EzMatch Engine] Clicking '+' education button (have", currentEduBlocks, "/ need", eduTarget, "):", b);
-        try { b.click(); } catch (e) {}
-        eduSatisfied = true;
+        if (safeClick(b)) eduSatisfied = true;
       }
+    }
+  }
+
+  // Clicks a page control for its in-page effect only: never navigates away
+  // and never submits a form. Found by the tests/autofill harness on
+  // BreezyHR, whose "Add Education" is <a href="" ng-click="...">: if the
+  // page's own handler isn't bound yet, a plain click reloads the page and
+  // throws away everything filled so far. Returns false if it refused.
+  function safeClick(el) {
+    if (el.tagName === "A") {
+      const href = (el.getAttribute("href") || "").trim();
+      if (href && href !== "#" && !href.startsWith("#") && !/^javascript:/i.test(href)) return false;
+    }
+    const blockDefault = (e) => e.preventDefault();
+    const form = el.closest("form");
+    // preventDefault stops navigation/submission without stopping the
+    // page's own click handlers, which still run and add the new block.
+    if (el.tagName === "A") el.addEventListener("click", blockDefault, { once: true });
+    if (form) form.addEventListener("submit", blockDefault, { capture: true });
+    try {
+      el.click();
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      if (form) form.removeEventListener("submit", blockDefault, { capture: true });
     }
   }
 
@@ -1339,7 +1387,16 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         el.type === "tel" || id.includes("phone") || name.includes("phone") ||
         ((textKey.includes("phone") || textKey.includes("telephone")) && !textKey.includes("email"))
       )) {
-        if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.phone); filledStatus.phone = true; filledCount++; }
+        // A phone widget pre-filled with just a dial code ("+31", "+1 US",
+        // intl-tel-input style; seen on Recruitee) still counts as empty --
+        // it was being skipped as "already filled". Keep the dial code when
+        // the profile number has none of its own.
+        const dial = /^\s*(\+\d{1,4})\b[\sA-Z]*$/.exec(el.value || "");
+        if (!el.value || dial) {
+          const phone = CANDIDATE_PROFILE.phone || "";
+          setElementValue(el, dial && phone && !phone.trim().startsWith("+") ? `${dial[1]} ${phone}` : phone);
+          filledStatus.phone = true; filledCount++;
+        }
       }
       // ATS account password -- el.type === "password" is the reliable
       // signal (works regardless of label wording, e.g. UltiPro/UKG's
@@ -1409,7 +1466,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       // GitLab's "Will you ... require sponsorship for a visa to remain in
       // your current location?" (a react-select dropdown) was getting the
       // candidate's city typed into it.
-      else if ((textKey.includes("location") || textKey.includes("located") || textKey.includes("current city") || textKey.includes("city, state")) && !LOCATION_QUESTION_EXCLUDE_RE.test(textKey) && el.tagName !== "SELECT" && el.type !== "radio" && el.type !== "checkbox") {
+      else if ((textKey.includes("location") || textKey.includes("located") || LOCATION_PHRASE_RE.test(textKey)) && !LOCATION_QUESTION_EXCLUDE_RE.test(textKey) && el.tagName !== "SELECT" && el.type !== "radio" && el.type !== "checkbox") {
         if (!el.value) { setElementValue(el, CANDIDATE_PROFILE.location, { skipBlur: true }); filledCount++; }
       }
       // Cover Letter
@@ -1502,7 +1559,10 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       // handled separately via APPLICATION_DEFAULT_RULES for radio/select
       // questions), so leaving this phrasing blank is more honest than a
       // fabricated wrong date.
-      else if ((textKey.includes("start date") || id.includes("start_date") || name.includes("start_date") || (textKey.includes("start") && textKey.includes("date"))) && !textKey.includes("?") && !textKey.includes("available")) {
+      // Also not "desired/earliest starting date" or anything bundled with
+      // salary expectations -- Teamtailor's "Please provide your salary
+      // expectations and desired starting date" got a PAST job's start date.
+      else if ((textKey.includes("start date") || id.includes("start_date") || name.includes("start_date") || (textKey.includes("start") && textKey.includes("date"))) && !textKey.includes("?") && !textKey.includes("available") && !FUTURE_START_RE.test(textKey)) {
         const exp = CANDIDATE_PROFILE.experience[Math.max(currentExpIdx, 0)];
         if (!el.value && exp) {
           const startDateVal = exp.startDate || "01/2024";

@@ -1,0 +1,113 @@
+{
+  "source_url": "https://breezy.breezy.hr/p/98323abf2296-employee-12/apply",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "file",
+      "name": "cResume",
+      "html_id": "main-attachment",
+      "placeholder": "",
+      "label": "",
+      "options": null,
+      "expected": [
+        "resume"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "text",
+      "name": "cName",
+      "html_id": "",
+      "placeholder": "Full Name",
+      "label": "",
+      "options": null,
+      "expected": [
+        "full_name"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "email",
+      "name": "cEmail",
+      "html_id": "",
+      "placeholder": "Email Address",
+      "label": "",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "text",
+      "name": "cPhoneNumber",
+      "html_id": "",
+      "placeholder": "Phone Number",
+      "label": "",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "smsConsent",
+      "html_id": "",
+      "placeholder": "",
+      "label": "",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "cSummary",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Experience Work History Add Position Education Add Education Experience Summary",
+      "options": null,
+      "expected": [
+        "none",
+        "summary"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "textarea",
+      "type": "textarea",
+      "name": "cCoverLetter",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Cover Letter",
+      "options": null,
+      "expected": [
+        "none",
+        "cover_letter"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "text",
+      "name": "hp_7f2b",
+      "html_id": "hp_7f2b",
+      "placeholder": "",
+      "label": "",
+      "options": null,
+      "expected": [
+        "none"
+      ],
+      "note": "honeypot (hp_*)"
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}

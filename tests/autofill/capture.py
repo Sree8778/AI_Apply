@@ -77,10 +77,10 @@ def capture(name: str, url: str, click: str | None, wait_ms: int) -> None:
                 pass
 
         page.on("response", keep_css)
-        page.goto(url, wait_until="networkidle", timeout=60000)
+        page.goto(url, wait_until="load", timeout=60000)
         if click:
             page.get_by_text(click, exact=False).first.click()
-            page.wait_for_load_state("networkidle")
+            page.wait_for_load_state("load")
         page.wait_for_timeout(wait_ms)
 
         fields = page.evaluate(DESCRIBE_FIELDS_JS)

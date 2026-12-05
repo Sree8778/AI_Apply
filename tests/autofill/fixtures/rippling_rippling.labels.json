@@ -1,0 +1,176 @@
+{
+  "source_url": "https://ats.rippling.com/rippling/jobs/96601a74-e7b6-469d-8c69-6fdfd1c83bc0/apply",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Drop or select (.doc / .docx / .pdf)",
+      "options": null,
+      "expected": [
+        "resume"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "text",
+      "name": "5rI2B3MUX",
+      "html_id": "field-8",
+      "placeholder": "First name",
+      "label": "First name*",
+      "options": null,
+      "expected": [
+        "first_name"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "text",
+      "name": "mF-n_dpJZh",
+      "html_id": "field-12",
+      "placeholder": "Last name",
+      "label": "Last name*",
+      "options": null,
+      "expected": [
+        "last_name"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "text",
+      "name": "b_ZaVqvYhA",
+      "html_id": "field-16",
+      "placeholder": "Email",
+      "label": "Email*",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "text",
+      "name": "83Vc4RuFiY",
+      "html_id": "field-20",
+      "placeholder": "Search",
+      "label": "Search",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "text",
+      "name": "htn-6tJWIy",
+      "html_id": "field-27",
+      "placeholder": "Current company",
+      "label": "Current company",
+      "options": null,
+      "expected": [
+        "company"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "text",
+      "name": "pXbL20y0E9",
+      "html_id": "field-34",
+      "placeholder": "Search",
+      "label": "Search",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "text",
+      "name": "z2kelTac8B",
+      "html_id": "field-31",
+      "placeholder": "Phone number",
+      "label": "Phone number*",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "text",
+      "name": "8h_rMef0cY",
+      "html_id": "field-42",
+      "placeholder": "",
+      "label": "textbox",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Drop or select (.doc / .docx / .pdf)",
+      "options": null,
+      "expected": [
+        "none"
+      ],
+      "note": "cover letter upload (label 3 levels up)"
+    },
+    {
+      "id": "f10",
+      "tag": "input",
+      "type": "text",
+      "name": "07RcuB0846",
+      "html_id": "field-61",
+      "placeholder": "Select...",
+      "label": "Select...",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f11",
+      "tag": "input",
+      "type": "radio",
+      "name": "sms_opt_in",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Yes - I consent to receiving text messages",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f12",
+      "tag": "input",
+      "type": "radio",
+      "name": "sms_opt_in",
+      "html_id": "",
+      "placeholder": "",
+      "label": "No - I do not consent to receiving text messages",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}

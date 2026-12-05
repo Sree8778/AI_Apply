@@ -1,0 +1,396 @@
+{
+  "source_url": "https://jobs.channable.com/o/senior-engineering-manager-infra-platform-group/c/new",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "CybotCookiebotDialogBodyLevelButtonNecessary",
+      "placeholder": "",
+      "label": "Necessary",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "CybotCookiebotDialogBodyLevelButtonPreferences",
+      "placeholder": "",
+      "label": "Preferences",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "CybotCookiebotDialogBodyLevelButtonStatistics",
+      "placeholder": "",
+      "label": "Statistics",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "CybotCookiebotDialogBodyLevelButtonMarketing",
+      "placeholder": "",
+      "label": "Marketing",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "CybotCookiebotDialogBodyLevelButtonNecessaryInline",
+      "placeholder": "",
+      "label": "Necessary 75",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "CybotCookiebotDialogBodyLevelButtonPreferencesInline",
+      "placeholder": "",
+      "label": "Preferences 5",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "CybotCookiebotDialogBodyLevelButtonStatisticsInline",
+      "placeholder": "",
+      "label": "Statistics 62",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "CybotCookiebotDialogBodyLevelButtonMarketingInline",
+      "placeholder": "",
+      "label": "Marketing 97",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "",
+      "html_id": "CybotCookiebotDialogBodyContentCheckboxPersonalInformation",
+      "placeholder": "",
+      "label": "Do not sell or share my personal information",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate.name",
+      "html_id": "input-candidate.name-radix-:r7:",
+      "placeholder": "Full name",
+      "label": "Full name *",
+      "options": null,
+      "expected": [
+        "full_name"
+      ]
+    },
+    {
+      "id": "f10",
+      "tag": "input",
+      "type": "email",
+      "name": "candidate.email",
+      "html_id": "input-candidate.email-radix-:r8:",
+      "placeholder": "Your email address",
+      "label": "Email address *",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f11",
+      "tag": "input",
+      "type": "tel",
+      "name": "candidate.phone",
+      "html_id": "input-candidate.phone-radix-:r9:",
+      "placeholder": "Your phone number",
+      "label": "Phone number *",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f12",
+      "tag": "input",
+      "type": "file",
+      "name": "candidate.cv",
+      "html_id": "input-candidate.cv-radix-:rb:",
+      "placeholder": "",
+      "label": "CV or resume *",
+      "options": null,
+      "expected": [
+        "resume"
+      ]
+    },
+    {
+      "id": "f13",
+      "tag": "input",
+      "type": "file",
+      "name": "candidate.coverLetterFile",
+      "html_id": "input-candidate.coverLetterFile-radix-:rh:",
+      "placeholder": "",
+      "label": "Cover letter",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f14",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate.openQuestionAnswers.7793857.content",
+      "html_id": "input-candidate.openQuestionAnswers.7793857.content-radix-:rl:",
+      "placeholder": "",
+      "label": "How did you find out about Channable? *",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f15",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate.openQuestionAnswers.7793858.content",
+      "html_id": "input-candidate.openQuestionAnswers.7793858.content-radix-:rm:-0",
+      "placeholder": "",
+      "label": "EU citizenship",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f16",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate.openQuestionAnswers.7793858.content",
+      "html_id": "input-candidate.openQuestionAnswers.7793858.content-radix-:rm:-1",
+      "placeholder": "",
+      "label": "Valid work permit",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f17",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate.openQuestionAnswers.7793859.content",
+      "html_id": "input-candidate.openQuestionAnswers.7793859.content-radix-:rn:",
+      "placeholder": "",
+      "label": "If you selected valid work permit, please specify which type",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f18",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate.openQuestionAnswers.7793860.content",
+      "html_id": "input-candidate.openQuestionAnswers.7793860.content-radix-:ro:",
+      "placeholder": "",
+      "label": "Where do you live? (City) *",
+      "options": null,
+      "expected": [
+        "location"
+      ]
+    },
+    {
+      "id": "f19",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate.openQuestionAnswers.7793861.flag",
+      "html_id": "input-candidate.openQuestionAnswers.7793861.flag-radix-:rp:-0",
+      "placeholder": "",
+      "label": "Yes",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f20",
+      "tag": "input",
+      "type": "radio",
+      "name": "candidate.openQuestionAnswers.7793861.flag",
+      "html_id": "input-candidate.openQuestionAnswers.7793861.flag-radix-:rp:-1",
+      "placeholder": "",
+      "label": "No",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f21",
+      "tag": "input",
+      "type": "number",
+      "name": "candidate.openQuestionAnswers.7796596.content",
+      "html_id": "input-candidate.openQuestionAnswers.7796596.content-radix-:rq:",
+      "placeholder": "",
+      "label": "Please share your annual gross salary expectations including 8% holiday allowance *",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f22",
+      "tag": "input",
+      "type": "text",
+      "name": "candidate.openQuestionAnswers.7793862.content",
+      "html_id": "input-candidate.openQuestionAnswers.7793862.content-radix-:rs:",
+      "placeholder": "",
+      "label": "Which one of our company values resonates the most with you and why?",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f23",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Record Video",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f24",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Record Video",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f25",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Upload a file",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f26",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "Upload a file",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f27",
+      "tag": "input",
+      "type": "file",
+      "name": "",
+      "html_id": "",
+      "placeholder": "",
+      "label": "{{string('upload-covershot')}}",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f28",
+      "tag": "input",
+      "type": "text",
+      "name": "",
+      "html_id": "input-candidate.openQuestionAnswers.7793863.content-radix-:rt:",
+      "placeholder": "",
+      "label": "Want to impress us even more? Take your chance to introduce yourself to us (max. 2 mins)!",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f29",
+      "tag": "input",
+      "type": "checkbox",
+      "name": "candidate.agreements.0.consent",
+      "html_id": "",
+      "placeholder": "",
+      "label": "",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    }
+  ],
+  "labelled_by": "Claude (first pass) -- spot-check before trusting"
+}

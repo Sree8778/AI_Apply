@@ -25,6 +25,7 @@ Scoring, per field:
 import argparse
 import json
 import pathlib
+import re
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -119,6 +120,8 @@ def value_to_type(value: str) -> str:
         return "checked"
     if value in EXACT_VALUES:
         return EXACT_VALUES[value]
+    if re.fullmatch(r"\+\d{1,4} 5550001234", value):  # dial code kept by the phone widget
+        return "phone"
     if value.startswith("Dear Hiring Manager"):
         return "cover_letter"
     return "other:" + value[:40]
@@ -134,7 +137,11 @@ def run_fixture(browser, name: str) -> dict:
         lambda r: r.continue_() if r.request.url.startswith(("file:", "data:")) else r.abort(),
     )
     page.add_init_script(CHROME_STUB)
-    page.goto((FIXTURES / f"{name}.html").resolve().as_uri())
+    page.goto((FIXTURES / f"{name}.html").resolve().as_uri(), wait_until="domcontentloaded")
+    # Values already on the page before autofill (a pre-ticked cookie box, a
+    # "+1" dial-code prefix) are the page's, not content.js's: only score what
+    # content.js actually changed.
+    before = {f["id"]: f["value"] for f in page.evaluate(READ_FIELDS_JS)}
     page.add_script_tag(path=str(CONTENT_JS))
     page.evaluate(
         """(profile) => new Promise((resolve) => {
@@ -145,6 +152,9 @@ def run_fixture(browser, name: str) -> dict:
     )
     actual = page.evaluate(READ_FIELDS_JS)
     page.close()
+    for a in actual:
+        if a["value"] == before.get(a["id"]):
+            a["value"] = ""
 
     result = {"correct": 0, "wrong_fill": 0, "missed": 0, "must_fill": 0, "fields": len(actual), "mistakes": []}
     for a in actual:

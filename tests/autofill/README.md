@@ -50,7 +50,8 @@ When a change legitimately improves the scores, accept them with
 
 ## Coverage today
 
-Greenhouse (3), Lever (1), Ashby (2) and the two local sandbox pages: 199
+Greenhouse (3), Lever (1), Ashby (2), Recruitee, BreezyHR, Rippling, Teamtailor
+and the two local sandbox pages: 276
 fields. All pass, which mainly shows the set is still too easy. The most
 valuable next fixtures are the platforms with past bugs: Workday, iCIMS,
 JazzHR, Dayforce, Rippling, Workable, Zoho Recruit, BreezyHR and Paylocity.
