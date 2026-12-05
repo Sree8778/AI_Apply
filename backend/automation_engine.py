@@ -528,6 +528,7 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
 
             # Batched AI answering for open-ended + radio/select questions --
             # same identity/consent-question safety guards as the extension.
+            page.evaluate("() => window.__ezmatchAutoFill.mapFieldsWithAI()")
             page.evaluate("() => window.__ezmatchAutoFill.fillQuestionsWithAI()")
             page.wait_for_timeout(1000)
 

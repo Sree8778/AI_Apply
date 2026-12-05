@@ -14,6 +14,11 @@
     "wrong_fill": 0,
     "missed": 0
   },
+  "custom_unusual_labels": {
+    "correct": 10,
+    "wrong_fill": 0,
+    "missed": 0
+  },
   "greenhouse_duolingo": {
     "correct": 14,
     "wrong_fill": 0,

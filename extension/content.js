@@ -971,6 +971,124 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   // same order), and there's no point retrying every 2s on the same
   // still-unanswered fields once the first attempt already ran (succeeded,
   // failed, or found nothing to do).
+  // ---------------------------------------------------------------------
+  // AI field mapping: profile fields the keyword rules don't recognise
+  // ---------------------------------------------------------------------
+  // The rules above only know the wordings they were written for; a site
+  // asking for "Surname", "Given name(s)", "Mobile" or "Town" gets nothing,
+  // and fillQuestionsWithAI ignores labels under 12 characters. This asks
+  // the backend which profile attribute each leftover field wants (labels
+  // only -- no candidate data leaves the browser for this), then fills the
+  // candidate's EXACT stored value. Answers are cached per site, so a repeat
+  // visit makes no AI call. Keys match FIELD_MAP_KEYS in backend/ai_engine.py.
+  const FIELD_MAP_VALUES = {
+    first_name: () => CANDIDATE_PROFILE.firstName,
+    last_name: () => CANDIDATE_PROFILE.lastName,
+    full_name: () => CANDIDATE_PROFILE.fullName,
+    email: () => CANDIDATE_PROFILE.email,
+    phone: () => CANDIDATE_PROFILE.phone,
+    linkedin: () => CANDIDATE_PROFILE.linkedin,
+    github: () => CANDIDATE_PROFILE.github,
+    website: () => CANDIDATE_PROFILE.website || CANDIDATE_PROFILE.github,
+    location: () => CANDIDATE_PROFILE.location,
+    current_company: () => (CANDIDATE_PROFILE.experience[0] || {}).company,
+    current_title: () => (CANDIDATE_PROFILE.experience[0] || {}).title,
+    school: () => (CANDIDATE_PROFILE.education[0] || {}).school,
+    degree: () => (CANDIDATE_PROFILE.education[0] || {}).degree,
+    summary: () => CANDIDATE_PROFILE.summary,
+  };
+  const FIELD_MAP_CACHE_KEY = "ezmatch_fieldmap_v1";
+  const HONEYPOT_RE = /for robots|bots only|leave.{0,10}blank|do not (enter|fill)|don't (enter|fill)/i;
+
+  function storageGet(key) {
+    return new Promise((resolve) => {
+      try { chrome.storage.local.get([key], (r) => resolve((r && r[key]) || null)); }
+      catch (e) { resolve(null); }
+    });
+  }
+  function storageSet(key, value) {
+    return new Promise((resolve) => {
+      try { chrome.storage.local.set({ [key]: value }, () => resolve()); }
+      catch (e) { resolve(); }
+    });
+  }
+
+  function isRendered(el) {
+    return !!(el.offsetParent || el.getClientRects().length);
+  }
+
+  // "First name *" and "first name:" are the same question on one site.
+  function normalizeFieldLabel(label) {
+    return label.toLowerCase().replace(/[*✱:]+/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  // Empty, visible, editable text-like fields nothing has filled yet.
+  function collectUnmappedFields() {
+    const selector = 'input:not([type]), input[type="text"], input[type="email"], input[type="tel"], input[type="url"], textarea';
+    return Array.from(document.querySelectorAll(selector))
+      .filter((el) => !el.disabled && !el.readOnly && !(el.value || "").trim())
+      .filter((el) => isRendered(el) && !EZMATCH_FILLED_ELEMENTS.has(el))
+      .map((el) => ({
+        el,
+        label: (getQuestionLabel(el) || el.getAttribute("aria-label") || el.placeholder || "").trim(),
+      }))
+      // Long labels are open-ended questions: fillQuestionsWithAI's job.
+      .filter((c) => c.label && c.label.length <= 120 && !HONEYPOT_RE.test(c.label));
+  }
+
+  let aiMappingAttempted = false;
+  async function mapFieldsWithAI() {
+    if (aiMappingAttempted || !CANDIDATE_PROFILE.apiKey) return 0;
+    const candidates = collectUnmappedFields();
+    if (!candidates.length) return 0;
+    aiMappingAttempted = true;
+
+    const host = location.hostname;
+    const cache = (await storageGet(FIELD_MAP_CACHE_KEY)) || {};
+    const siteCache = cache[host] || {};
+    const unknown = candidates.filter((c) => !(normalizeFieldLabel(c.label) in siteCache));
+
+    if (unknown.length) {
+      const fields = unknown.map((c, i) => ({
+        id: `m${i}`,
+        label: c.label,
+        type: c.el.type || c.el.tagName.toLowerCase(),
+        placeholder: c.el.placeholder || "",
+        name: c.el.name || "",
+      }));
+      try {
+        const res = await fetch(`${BACKEND_BASE_URL}/api/map-dom`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Gemini-Key": CANDIDATE_PROFILE.apiKey },
+          body: JSON.stringify({ fields }),
+        });
+        if (res.ok) {
+          const mappings = (await res.json()).mappings || {};
+          // Only cache a SUCCESSFUL answer; "other" is a real answer too.
+          unknown.forEach((c, i) => { siteCache[normalizeFieldLabel(c.label)] = mappings[`m${i}`] || "other"; });
+          cache[host] = siteCache;
+          await storageSet(FIELD_MAP_CACHE_KEY, cache);
+        } else {
+          console.warn("[EzMatch Engine] AI field mapping request failed:", res.status);
+        }
+      } catch (err) {
+        console.warn("[EzMatch Engine] AI field mapping failed:", err);
+      }
+    }
+
+    let filled = 0;
+    for (const c of candidates) {
+      const getValue = FIELD_MAP_VALUES[siteCache[normalizeFieldLabel(c.label)]];
+      const value = getValue && getValue();
+      if (value && !(c.el.value || "").trim()) {
+        setElementValue(c.el, value, siteCache[normalizeFieldLabel(c.label)] === "location" ? { skipBlur: true } : undefined);
+        filled++;
+      }
+    }
+    console.log(`⚡ [EzMatch Engine] AI field mapping: ${filled}/${candidates.length} field(s) filled (${unknown.length} looked up, ${candidates.length - unknown.length} from cache).`);
+    return filled;
+  }
+
   let aiAnsweringAttempted = false;
   let aiAnsweringInProgress = false;
   async function fillQuestionsWithAI() {
@@ -1876,12 +1994,12 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       fillFromApplicationDefaults();
       attachResumeFiles();
       scanAndFillAllFields();
-      fillQuestionsWithAI();
+      mapFieldsWithAI().then(fillQuestionsWithAI);
     } else if (event.data && event.data.type === "TRIGGER_AUTO_FILL") {
       fillFromApplicationDefaults();
       attachResumeFiles();
       scanAndFillAllFields();
-      fillQuestionsWithAI();
+      mapFieldsWithAI().then(fillQuestionsWithAI);
     }
   });
 
@@ -1912,6 +2030,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
           await fillFromApplicationDefaults();
           attachResumeFiles();
           scanAndFillAllFields();
+          await mapFieldsWithAI();
           await fillQuestionsWithAI();
           sendResponse && sendResponse({ success: true });
         })();
@@ -2157,6 +2276,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     applyProfile: (prof) => applyRealProfile(prof),
     fillFromApplicationDefaults: () => fillFromApplicationDefaults(),
     scanAndFill: () => scanAndFillAllFields(),
+    mapFieldsWithAI: () => mapFieldsWithAI(),
     fillQuestionsWithAI: () => fillQuestionsWithAI(),
     getUnfilledRequiredFields: () => getUnfilledRequiredFields(),
     getAllFormFieldsSnapshot: () => getAllFormFieldsSnapshot(),

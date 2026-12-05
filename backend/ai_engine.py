@@ -486,55 +486,84 @@ def generate_cover_letter(api_key, resume_data, job_description, company_name=""
         print(f"[AI ENGINE] Error generating cover letter: {e}")
         raise RuntimeError(f"Gemini API Error: {str(e)}")
 
-def map_fields_fallback(api_key, pruned_inputs, resume_data):
-    """
-    Identifies mapping for ambiguous form inputs using Gemini.
+# What an unrecognised form field can be mapped to. The extension fills the
+# candidate's exact stored value for the chosen key -- the model only
+# classifies, it never writes values -- and "other" leaves the field for the
+# question answerer or the candidate. Kept in sync with
+# FIELD_MAP_VALUES in extension/content.js.
+FIELD_MAP_KEYS = [
+    "first_name", "last_name", "full_name", "email", "phone", "linkedin",
+    "github", "website", "location", "current_company", "current_title",
+    "school", "degree", "summary", "other",
+]
+MAX_FIELDS_PER_MAP_CALL = 60
+
+FIELD_MAP_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "mappings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "key": {"type": "string", "enum": FIELD_MAP_KEYS},
+                },
+                "required": ["id", "key"],
+            },
+        }
+    },
+    "required": ["mappings"],
+}
+
+
+def map_fields_fallback(api_key, fields, resume_data=None):
+    """Classifies form fields the extension's rules did not recognise.
+
+    fields: [{"id", "label", "type", "placeholder", "name"}] -- descriptions
+    of the fields only. No candidate data is sent to the model (resume_data
+    is accepted for backward compatibility and ignored): it decides WHICH
+    profile attribute a field asks for; the extension fills the value.
+
+    Returns {field_id: key}, key in FIELD_MAP_KEYS. Unknown ids and invalid
+    keys from the model are dropped rather than trusted.
     """
     if not api_key:
         raise ValueError("Gemini API Key is missing.")
-
-    try:
-
-        prompt = f"""
-        You are an advanced DOM parsing assistant. Given a list of unresolved form input elements, 
-        map them to the corresponding path in the candidate's resume/profile schema.
-
-        Unresolved Input Fields:
-        {json.dumps(pruned_inputs, indent=2)}
-
-        Available Candidate Profile Keys:
-        - personal.name
-        - personal.email
-        - personal.phone
-        - personal.location
-        - personal.website
-        - personal.github
-        - personal.linkedin
-        - summary (professional bio)
-        - skills (array of skills)
-        - work_history (array of objects with role, company, description, dates)
-        - education (degree, school, major)
-
-        Instructions:
-        1. For each input in the list, map it to the most relevant Candidate Profile Key.
-        2. If a field cannot be mapped or does not fit, map it to "custom_question".
-        3. Return ONLY a valid JSON object matching this schema:
-        {{
-          "mappings": {{
-            "input_id_or_name_1": "candidate_profile_key",
-            "input_id_or_name_2": "custom_question"
-          }}
-        }}
-        Do not wrap the output in markdown code blocks. Output raw JSON.
-        """
-
-        text = generate_with_gemini(api_key, prompt)
-        
-        result = parse_ai_json(text)
-        return result.get("mappings", {})
-    except Exception as e:
-        print(f"[AI ENGINE] DOM field mapping failed: {e}")
+    fields = [f for f in (fields or []) if isinstance(f, dict) and f.get("id")][:MAX_FIELDS_PER_MAP_CALL]
+    if not fields:
         return {}
+    described = [
+        {k: str(f.get(k, ""))[:200] for k in ("id", "label", "type", "placeholder", "name") if f.get(k)}
+        for f in fields
+    ]
+    prompt = f"""You classify fields on a job application form.
+
+For each field, choose the candidate profile attribute it asks for:
+- first_name, last_name, full_name: the APPLICANT's own name ("Given name(s)" = first_name, "Surname"/"Family name" = last_name, "Name" = full_name)
+- email, phone (any phone/mobile number)
+- linkedin, github, website (portfolio or personal site URL)
+- location (where the applicant lives: city, town, "city, state", place of residence)
+- current_company, current_title (the applicant's current/most recent employer and job title)
+- school, degree (highest education)
+- summary (a short professional summary or bio)
+- other: anything else -- screening or open-ended questions, yes/no questions, salary, dates, notice period,
+  someone ELSE's name (a referrer, a reference, a relative), accounts on other platforms, demographic/EEO
+  questions, consent, captchas, search boxes, and anything you are not sure about.
+
+When in doubt, answer "other": leaving a field empty is far better than filling it with the wrong value.
+
+Fields (JSON):
+{json.dumps(described, ensure_ascii=False)}
+
+Return one mapping per field id."""
+    result = generate_json_with_gemini(api_key, prompt, FIELD_MAP_SCHEMA)
+    valid_ids = {f["id"] for f in fields}
+    return {
+        m["id"]: m["key"]
+        for m in result.get("mappings", [])
+        if isinstance(m, dict) and m.get("id") in valid_ids and m.get("key") in FIELD_MAP_KEYS
+    }
 
 import io
 import fitz  # PyMuPDF

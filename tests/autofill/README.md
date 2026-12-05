@@ -57,3 +57,14 @@ valuable next fixtures are the platforms with past bugs: Workday, iCIMS,
 JazzHR, Dayforce, Rippling, Workable, Zoho Recruit, BreezyHR and Paylocity.
 
 Labels were written by Claude as a first pass; spot-check them.
+
+## AI field mapping
+
+The network is blocked, so fixtures normally exercise the rules only. A
+labels file may add an `ai_mock` object (normalised label -> profile key) to
+stand in for the AI: the harness then sends an API key, answers the
+extension's `/api/map-dom` request from that table, and fails the run if any
+candidate value appears in the request (only field descriptions may be
+sent). This tests collection, caching and filling, not the model's own
+judgement; see `custom_unusual_labels` ("Surname", "Mobile", "Town of
+residence", plus traps such as "Referee's name").

@@ -89,16 +89,19 @@ def api_generate_cover_letter():
 
 @app.route('/api/map-dom', methods=['POST'])
 def api_map_dom():
-    api_key = request.headers.get('X-Gemini-Key') or request.json.get('apiKey')
-    data = request.json or {}
-    inputs = data.get('inputs', [])
-    resume_data = data.get('resumeData', {})
+    data = request.get_json(silent=True) or {}
+    api_key = request.headers.get('X-Gemini-Key') or data.get('apiKey')
+    # "fields" is the current shape (descriptions only, no candidate data);
+    # "inputs" is accepted from older callers.
+    fields = data.get('fields') or data.get('inputs') or []
 
     if not api_key:
         return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
+    if not isinstance(fields, list):
+        return jsonify({"error": "fields must be a list"}), 400
 
     try:
-        mappings = map_fields_fallback(api_key, inputs, resume_data)
+        mappings = map_fields_fallback(api_key, fields)
         return jsonify({"mappings": mappings}), 200
     except Exception as e:
         import traceback

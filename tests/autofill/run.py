@@ -132,10 +132,25 @@ def run_fixture(browser, name: str) -> dict:
     expected = {f["id"]: f for f in labels["fields"]}
 
     page = browser.new_page(viewport={"width": 1280, "height": 2000})
-    page.route(
-        "**/*",
-        lambda r: r.continue_() if r.request.url.startswith(("file:", "data:")) else r.abort(),
-    )
+    ai_mock = labels.get("ai_mock")  # normalised label -> key: stands in for the AI
+    map_requests = []
+
+    def route(r):
+        url = r.request.url
+        if url.startswith(("file:", "data:")):
+            return r.continue_()
+        if ai_mock is not None and url.endswith("/api/map-dom"):
+            body = r.request.post_data or ""
+            map_requests.append(body)
+            fields = json.loads(body).get("fields", [])
+            norm = lambda t: re.sub(r"\s+", " ", re.sub(r"[*✱:]+", " ", t.lower())).strip()
+            mappings = {f["id"]: ai_mock.get(norm(f["label"]), "other") for f in fields}
+            return r.fulfill(status=200, content_type="application/json", body=json.dumps({"mappings": mappings}))
+        if ai_mock is not None and url.endswith("/api/solve-questions"):
+            return r.fulfill(status=200, content_type="application/json", body='{"answers": []}')
+        return r.abort()
+
+    page.route("**/*", route)
     page.add_init_script(CHROME_STUB)
     page.goto((FIXTURES / f"{name}.html").resolve().as_uri(), wait_until="domcontentloaded")
     # Values already on the page before autofill (a pre-ticked cookie box, a
@@ -144,14 +159,19 @@ def run_fixture(browser, name: str) -> dict:
     before = {f["id"]: f["value"] for f in page.evaluate(READ_FIELDS_JS)}
     page.add_script_tag(path=str(CONTENT_JS))
     page.evaluate(
-        """(profile) => new Promise((resolve) => {
-             window.__harnessListener({ action: 'autofill', profile }, {}, resolve);
+        """([profile, apiKey]) => new Promise((resolve) => {
+             window.__harnessListener({ action: 'autofill', profile, apiKey }, {}, resolve);
              setTimeout(resolve, 8000);
            })""",
-        SENTINEL_PROFILE,
+        [SENTINEL_PROFILE, "harness-key" if ai_mock is not None else None],
     )
     actual = page.evaluate(READ_FIELDS_JS)
     page.close()
+
+    # Privacy: the mapping request may describe fields, never carry profile data.
+    leaked = sorted({v for body in map_requests for v in EXACT_VALUES if len(v) > 4 and v in body})
+    if leaked:
+        raise AssertionError(f"{name}: candidate data sent to /api/map-dom: {leaked}")
     for a in actual:
         if a["value"] == before.get(a["id"]):
             a["value"] = ""

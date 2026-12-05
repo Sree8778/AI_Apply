@@ -1,0 +1,146 @@
+{
+  "source_url": "synthetic (hand-written custom careers form)",
+  "fields": [
+    {
+      "id": "f0",
+      "tag": "input",
+      "type": "text",
+      "name": "q1",
+      "html_id": "a1",
+      "placeholder": "",
+      "label": "Given name(s) *",
+      "options": null,
+      "expected": [
+        "first_name"
+      ]
+    },
+    {
+      "id": "f1",
+      "tag": "input",
+      "type": "text",
+      "name": "q2",
+      "html_id": "a2",
+      "placeholder": "",
+      "label": "Surname *",
+      "options": null,
+      "expected": [
+        "last_name"
+      ]
+    },
+    {
+      "id": "f2",
+      "tag": "input",
+      "type": "text",
+      "name": "q3",
+      "html_id": "a3",
+      "placeholder": "",
+      "label": "E-mail",
+      "options": null,
+      "expected": [
+        "email"
+      ]
+    },
+    {
+      "id": "f3",
+      "tag": "input",
+      "type": "text",
+      "name": "q4",
+      "html_id": "a4",
+      "placeholder": "",
+      "label": "Mobile",
+      "options": null,
+      "expected": [
+        "phone"
+      ]
+    },
+    {
+      "id": "f4",
+      "tag": "input",
+      "type": "text",
+      "name": "q5",
+      "html_id": "a5",
+      "placeholder": "",
+      "label": "Town of residence",
+      "options": null,
+      "expected": [
+        "location"
+      ]
+    },
+    {
+      "id": "f5",
+      "tag": "input",
+      "type": "text",
+      "name": "q6",
+      "html_id": "a6",
+      "placeholder": "",
+      "label": "Referee's name",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f6",
+      "tag": "input",
+      "type": "text",
+      "name": "q7",
+      "html_id": "a7",
+      "placeholder": "",
+      "label": "Notice period",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f7",
+      "tag": "input",
+      "type": "text",
+      "name": "q8",
+      "html_id": "a8",
+      "placeholder": "",
+      "label": "Expected salary",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f8",
+      "tag": "input",
+      "type": "text",
+      "name": "q9",
+      "html_id": "a9",
+      "placeholder": "",
+      "label": "Leave this field blank",
+      "options": null,
+      "expected": [
+        "none"
+      ]
+    },
+    {
+      "id": "f9",
+      "tag": "input",
+      "type": "file",
+      "name": "q10",
+      "html_id": "a10",
+      "placeholder": "",
+      "label": "CV",
+      "options": null,
+      "expected": [
+        "resume"
+      ]
+    }
+  ],
+  "labelled_by": "Claude",
+  "ai_mock": {
+    "given name(s)": "first_name",
+    "surname": "last_name",
+    "e-mail": "email",
+    "mobile": "phone",
+    "town of residence": "location",
+    "referee's name": "other",
+    "notice period": "other",
+    "expected salary": "other"
+  }
+}
