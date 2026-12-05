@@ -376,19 +376,19 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 # script-src directive does not govern at all.
                 with open(_CONTENT_JS_PATH, "r", encoding="utf-8") as f:
                     page.evaluate(f.read())
-                page.evaluate("(key) => window.__tsentaAutoFill.setApiKey(key)", api_key or "")
-                page.evaluate("(profile) => window.__tsentaAutoFill.applyProfile(profile)", resume_data)
+                page.evaluate("(key) => window.__ezmatchAutoFill.setApiKey(key)", api_key or "")
+                page.evaluate("(profile) => window.__ezmatchAutoFill.applyProfile(profile)", resume_data)
                 # Fills radio/select questions the candidate has already
                 # answered once in their profile (work authorization, EEO
                 # self-ID, etc.) before the generic heuristic/AI passes run
                 # -- same call the extension's own message handlers make.
-                page.evaluate("() => window.__tsentaAutoFill.fillFromApplicationDefaults()")
+                page.evaluate("() => window.__ezmatchAutoFill.fillFromApplicationDefaults()")
                 # Multiple passes mirror the extension's own 2s periodic
                 # re-scan: dynamic ATS forms (React/Vue) reveal more fields
                 # (e.g. via "Add another experience" buttons) over the first
                 # few seconds.
                 for _ in range(3):
-                    page.evaluate("() => window.__tsentaAutoFill.scanAndFill()")
+                    page.evaluate("() => window.__ezmatchAutoFill.scanAndFill()")
                     page.wait_for_timeout(1500)
 
             # Some ATS platforms (Workday, iCIMS, UltiPro/UKG) require
@@ -528,11 +528,11 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
 
             # Batched AI answering for open-ended + radio/select questions --
             # same identity/consent-question safety guards as the extension.
-            page.evaluate("() => window.__tsentaAutoFill.fillQuestionsWithAI()")
+            page.evaluate("() => window.__ezmatchAutoFill.fillQuestionsWithAI()")
             page.wait_for_timeout(1000)
 
-            unfilled_required = page.evaluate("() => window.__tsentaAutoFill.getUnfilledRequiredFields()") or []
-            filled_fields = page.evaluate("() => window.__tsentaAutoFill.getAllFormFieldsSnapshot()") or []
+            unfilled_required = page.evaluate("() => window.__ezmatchAutoFill.getUnfilledRequiredFields()") or []
+            filled_fields = page.evaluate("() => window.__ezmatchAutoFill.getAllFormFieldsSnapshot()") or []
 
             # Detect ATS platform name
             ats_name = "Custom Portal"

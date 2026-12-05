@@ -68,7 +68,7 @@ export default function HumanInTheMiddleWorkspace({ activeProfile, apiKey, fireb
   useEffect(() => {
     const handleMessage = (event) => {
       if (event.origin !== PROXY_IFRAME_ORIGIN) return;
-      if (event.data && event.data.type === "TSENTA_SCAN_RESULTS") {
+      if (event.data && event.data.type === "EZMATCH_SCAN_RESULTS") {
         const data = event.data.data;
         setFilledFields(data);
         setLogs(prev => [

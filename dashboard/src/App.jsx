@@ -907,7 +907,7 @@ function App() {
   const [submittingAutoApplyId, setSubmittingAutoApplyId] = useState(null);
   const [autoApplyLogs, setAutoApplyLogs] = useState([]);
   // "Lanes" -- named parallel auto-apply configs (each its own search
-  // filters), all drawing from one shared daily cap below. Matches Tsenta's
+  // filters), all drawing from one shared daily cap below. the reference design's
   // Auto Apply page; no subscription/tier gating, per explicit decision.
   const [autoApplyLanes, setAutoApplyLanes] = useState(() => {
     const stored = localStorage.getItem("ai_apply_auto_apply_lanes");
@@ -943,14 +943,14 @@ function App() {
   // The item currently open in the full-page live-apply view (tailor -> fill
   // -> submit, watched in real time). Every Apply entry point normalizes
   // into an autoApplyQueue item first (see buildQueueItemFromBoardJob
-  // below), so there's one slot, one queue, matching Tsenta's single
+  // below), so there's one slot, one queue, the reference design's single
   // unified "All applications" list.
   const [liveApplyQueueItem, setLiveApplyQueueItem] = useState(null);
   // Sub-tab within the "Personal Profile" page: the WYSIWYG resume builder
   // vs. the structured Profile Details editor (ProfileEditor.jsx).
   const [profilePageSubTab, setProfilePageSubTab] = useState("resume");
   // Status filter for the Overview "All applications" table (All/Submitted/
-  // In flight/Needs you/Failed/Skipped), matching Tsenta's tab set.
+  // In flight/Needs you/Failed/Skipped), the reference design's tab set.
   const [applicationsFilterTab, setApplicationsFilterTab] = useState("All");
   // Persistent AI Assistant panel's open/collapsed state -- lifted here
   // (rather than kept internal to AssistantPanel) so main-content's margin
@@ -1031,7 +1031,7 @@ function App() {
   // headed mode spawned a separate desktop console window running Playwright
   // (backend/run_edge_gui_standalone.py) -- fragile in practice (the console
   // could exit without ever completing the application, with nothing in the
-  // UI to explain why) and not how the real product works: Tsenta's own
+  // UI to explain why) and not how the real product works: the reference design's
   // automation is pure server-side, no local browser window at all. Every
   // apply path now goes through the same reliable headless pipeline.
   const pollAutoApplyExecution = async (payload) => {
@@ -1156,7 +1156,7 @@ function App() {
   // Job-board-shaped items (Auto Apply tab / Overview "Top job matches")
   // used to open a live-apply run that only ever updated `applications`
   // (the Tracker record) -- the job never appeared in autoApplyQueue, so
-  // "All applications" on the Overview tab never showed it. Real Tsenta
+  // "All applications" on the Overview tab never showed it. The reference design
   // adds the row to its one unified queue the instant you click Apply, so
   // this now does the same: push into autoApplyQueue immediately, then
   // hand off to the exact same queue-based live-apply path every other
@@ -1172,7 +1172,7 @@ function App() {
   };
 
   // "Approve all" on the Overview "All applications" table: our closest
-  // honest equivalent to Tsenta's bulk-approve-before-submit action. We
+  // honest equivalent to the reference design's bulk-approve-before-submit action. We
   // don't have a "filled and paused for review" state to bulk-confirm, so
   // this instead retries every item stuck on "Needs You" (respecting
   // whatever profile answers were already saved) -- each one still goes
@@ -4360,7 +4360,7 @@ function App() {
               </div>
             </div>
 
-            {/* Condensed "Top job matches" -- Tsenta's Dashboard shows a
+            {/* Condensed "Top job matches" -- the reference design's Dashboard shows a
                 quick-glance slice of the same feed the Auto Apply tab
                 browses in full; the exhaustive filter bar stays on that tab
                 rather than being duplicated here. */}
@@ -4376,7 +4376,7 @@ function App() {
                       onClick={() => {
                         // Same fix as startLiveApplyBoard: add every job to
                         // autoApplyQueue immediately (visible in "All
-                        // applications" right away, matching Tsenta), then
+                        // applications" right away, per the reference design), then
                         // run each through the real reliable pipeline.
                         const queueItems = groupJobResults(jobResults).slice(0, 5).map((g) => buildQueueItemFromBoardJob(g.primary));
                         setAutoApplyQueue((prev) => [...queueItems, ...prev]);
@@ -5139,7 +5139,7 @@ function App() {
               </div>
             </div>
 
-            {/* Lanes + shared daily cap -- Tsenta's real Auto Apply model:
+            {/* Lanes + shared daily cap -- the reference design's real Auto Apply model:
                 multiple named parallel configs all drawing from one budget,
                 rather than one flat manual queue. No subscription/tier
                 gating -- real, always-available feature per explicit choice. */}
@@ -5227,7 +5227,7 @@ function App() {
               </div>
             </div>
 
-            {/* Watched Companies: background job discovery, like Tsenta's continuous monitoring */}
+            {/* Watched Companies: background job discovery, continuous monitoring */}
             <div
               className="glass-panel"
               style={{ padding: "24px", marginBottom: "24px" }}
@@ -6149,7 +6149,7 @@ function App() {
                         Option C: Auto-Apply Agent
                       </h3>
                       <p style={{ fontSize: '13.5px', color: '#94a3b8', lineHeight: '1.6', marginBottom: '20px' }}>
-                        Autonomous multi-ATS form submission suite. Competes directly with Tsenta (Tesnta).
+                        Autonomous multi-ATS form submission suite.
                       </p>
                       <ul style={{ paddingLeft: '18px', color: '#cbd5e1', fontSize: '13px', lineHeight: '1.8', marginBottom: '28px' }}>
                         <li>Headless Playwright for Workday, Workable, Greenhouse & Lever</li>
@@ -6282,7 +6282,7 @@ function App() {
             )}
 
             {/* 3. OPTION B: JD RESUME TAILORING WORKSPACE MODE */}
-                        {/* 4. OPTION C: AUTO-APPLY AGENT WORKSPACE (TSENTA COMPETITOR) */}
+                        {/* 4. OPTION C: AUTO-APPLY AGENT WORKSPACE */}
             {tailoringWorkspaceMode === "auto_apply" && (
               <div>
                 <div className="glass-panel" style={{ padding: "20px", marginBottom: "24px", borderLeft: "4px solid #22c55e" }}>
@@ -6314,7 +6314,7 @@ function App() {
 
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
                     <div>
-                      <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "700" }}>{"⚡ Autonomous Auto-Apply Agent Suite (Tsenta Competitor)"}</h3>
+                      <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "700" }}>{"⚡ Autonomous Auto-Apply Agent Suite"}</h3>
                       <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "var(--text-muted)" }}>
                         {"Configure your automation strategy and trigger hands-free submissions across Greenhouse, Lever, Workday, Workable, and Ashby."}
                       </p>
@@ -8404,7 +8404,7 @@ function App() {
                 retry: (updatedProfile) => runAutoApplySubmit(liveApplyQueueItem, updatedProfile),
               });
             } else if (finished.updatedItem?.status === "Submitted") {
-              // Mirrors the real Tsenta flow observed live: tailor -> fill
+              // Flow: tailor -> fill
               // -> submit -> land straight on the Form review page.
               setReviewingApplication(finished.updatedItem);
             }

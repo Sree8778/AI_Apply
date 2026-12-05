@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Complete Tsenta Executive Light Theme Design System */
+/* Complete EzMatch Executive Light Theme Design System */
 :root {
   --bg-main: #f8fafc;
   --bg-sidebar: #ffffff;
@@ -42,7 +42,7 @@ body, html {
   background-color: var(--bg-main);
 }
 
-/* Fixed top navigation bar (replaces the old left sidebar -- Tsenta's own
+/* Fixed top navigation bar (replaces the old left sidebar -- the reference design's
    layout uses a horizontal top nav, not a vertical one) */
 .topnav {
   position: fixed;

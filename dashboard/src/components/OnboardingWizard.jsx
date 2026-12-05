@@ -43,7 +43,7 @@ function passwordRules(pwd) {
   ];
 }
 
-// Yes/No(/Prefer not to say) pill toggle -- matches Tsenta's onboarding
+// Yes/No(/Prefer not to say) pill toggle -- matches the reference design's onboarding
 // screens exactly, distinct from ProfileEditor.jsx's DefaultChoiceField
 // (a <select>, used for the same data elsewhere in the app where a dropdown
 // fits the denser "Profile Details" layout better).
@@ -78,7 +78,7 @@ function PillToggle({ question, hint, value, onChange, includePreferNot }) {
   );
 }
 
-// First-run guided setup, matching Tsenta's real 6-step signup flow (plus
+// First-run guided setup, following a 6-step signup flow (plus
 // the resume-upload step that precedes it). Writes into a local draft and
 // only commits to the real profile once, on final completion -- backing out
 // mid-wizard never leaves partial writes on the actual profile.

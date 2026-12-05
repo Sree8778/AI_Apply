@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 // Best-effort icon for a real backend log line -- our narration is coarser
-// than Tsenta's (one line per real event, not one per resume bullet), so
+// than the reference design's (one line per real event, not one per resume bullet), so
 // this just picks a reasonable icon by keyword rather than pretending to
 // match their exact granularity.
 function iconForLogLine(line) {
@@ -48,7 +48,7 @@ function downloadResumePdf(base64, filename) {
 }
 
 // Illustrated placeholder card + heading/subtitle/dot-carousel, styled after
-// Tsenta's "Optimizing Your Resume" / "Submitting web application" panels.
+// the reference design's "Optimizing Your Resume" / "Submitting web application" panels.
 // Purely decorative chrome around a real subtitle (execution.message, an
 // actual backend narration string) -- the dots cycle on a timer just to
 // signal "still working", not a literal step count we don't have.
@@ -131,7 +131,7 @@ function ProgressIllustration({ heading, subtitle, variant }) {
 }
 
 // Full-screen "watch it happen" page shown the moment Apply is clicked --
-// mirrors the real Tsenta flow observed live (tailor -> fill -> submit ->
+// follows the flow (tailor -> fill -> submit ->
 // review), backed by a real polling loop against /api/auto-apply/start +
 // /api/auto-apply/status/<id>. Every narration line and status message here
 // is real data from automation_engine.py's on_progress hook, not a
@@ -152,7 +152,7 @@ export default function LiveApplyPage({
   onClose,
   onComplete,
   // Optional queue-navigation: paging through autoApplyQueue the way
-  // Tsenta's "Prev | 1 of N | Next" does. Omitted entirely (job-board
+  // the reference design's "Prev | 1 of N | Next" does. Omitted entirely (job-board
   // items have no equivalent list) when queueIndex/queueTotal aren't given.
   queueIndex,
   queueTotal,

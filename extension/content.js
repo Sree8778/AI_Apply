@@ -1,9 +1,9 @@
-// Tsenta-Style Production Auto-Apply Content Script (Universal Robust Auto-Fill Engine)
+// EzMatch Production Auto-Apply Content Script (Universal Robust Auto-Fill Engine)
 (function() {
-  console.log("⚡ [Tsenta Engine] Content script active. Universal Robust Auto-Fill initialized.");
+  console.log("⚡ [EzMatch Engine] Content script active. Universal Robust Auto-Fill initialized.");
 
-  if (window.__tsenta_initialized) return;
-  window.__tsenta_initialized = true;
+  if (window.__ezmatch_initialized) return;
+  window.__ezmatch_initialized = true;
 
   // Lets the dashboard (running in the page's own JS world, which this
   // isolated-world content script can't touch via `window.x = ...`) detect
@@ -33,13 +33,13 @@
   // filled them -- which then rendered verbatim on the real Application
   // Review page as fields "we" filled. Only elements/groups marked here are
   // eligible to appear in that snapshot.
-  const TSENTA_FILLED_ELEMENTS = new WeakSet();
-  const TSENTA_FILLED_GROUP_NAMES = new Set();
+  const EZMATCH_FILLED_ELEMENTS = new WeakSet();
+  const EZMATCH_FILLED_GROUP_NAMES = new Set();
   function markFilled(el) {
     if (!el) return;
-    TSENTA_FILLED_ELEMENTS.add(el);
+    EZMATCH_FILLED_ELEMENTS.add(el);
     if ((el.type === "radio" || el.type === "checkbox") && el.name) {
-      TSENTA_FILLED_GROUP_NAMES.add(el.type + ":" + el.name);
+      EZMATCH_FILLED_GROUP_NAMES.add(el.type + ":" + el.name);
     }
   }
 
@@ -901,7 +901,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     aiAnsweringInProgress = true;
     const allQuestions = [...textCandidates.map((c) => c.label), ...choiceCandidates.map((c) => c.question)];
     const allOptions = [...textCandidates.map(() => null), ...choiceCandidates.map((c) => c.optionLabels)];
-    console.log(`⚡ [Tsenta Engine] Sending ${allQuestions.length} question(s) to AI (${choiceCandidates.length} multiple-choice):`, allQuestions);
+    console.log(`⚡ [EzMatch Engine] Sending ${allQuestions.length} question(s) to AI (${choiceCandidates.length} multiple-choice):`, allQuestions);
     try {
       const res = await fetch(`${BACKEND_BASE_URL}/api/solve-questions`, {
         method: "POST",
@@ -913,7 +913,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         }),
       });
       if (!res.ok) {
-        console.warn("[Tsenta Engine] AI question-answering request failed:", res.status);
+        console.warn("[EzMatch Engine] AI question-answering request failed:", res.status);
         return;
       }
       const data = await res.json();
@@ -940,9 +940,9 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
           }
         }
       });
-      console.log(`⚡ [Tsenta Engine] AI answered ${answers.filter(Boolean).length}/${allQuestions.length} question(s) (${choiceFilled}/${choiceCandidates.length} multiple-choice applied).`);
+      console.log(`⚡ [EzMatch Engine] AI answered ${answers.filter(Boolean).length}/${allQuestions.length} question(s) (${choiceFilled}/${choiceCandidates.length} multiple-choice applied).`);
     } catch (err) {
-      console.warn("[Tsenta Engine] AI question-answering failed:", err);
+      console.warn("[EzMatch Engine] AI question-answering failed:", err);
     } finally {
       aiAnsweringInProgress = false;
     }
@@ -974,7 +974,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   function ensureHelpMeWriteChip() {
     if (helpMeWriteChip) return helpMeWriteChip;
     const chip = document.createElement("div");
-    chip.id = "tsenta-help-write-chip";
+    chip.id = "ezmatch-help-write-chip";
     chip.style.cssText = `
       position: fixed;
       display: none;
@@ -993,7 +993,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       user-select: none;
       transition: opacity 0.12s ease;
     `;
-    chip.innerHTML = `<span style="font-size: 13px;">✨</span><span id="tsenta-help-write-label">Help me write</span>`;
+    chip.innerHTML = `<span style="font-size: 13px;">✨</span><span id="ezmatch-help-write-label">Help me write</span>`;
     document.body.appendChild(chip);
     // Clicking the chip blurs the target field before the click handler
     // runs (focusout fires first) -- without suppressing the hide timer
@@ -1027,7 +1027,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     const label = getQuestionLabel(el);
     if (!label) { hideHelpMeWriteChip(); return; }
 
-    const labelSpan = document.getElementById("tsenta-help-write-label");
+    const labelSpan = document.getElementById("ezmatch-help-write-label");
     chip.style.cursor = "default";
     if (labelSpan) labelSpan.textContent = "Thinking...";
 
@@ -1052,7 +1052,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         return;
       }
     } catch (err) {
-      console.warn("[Tsenta Engine] Help me write failed:", err);
+      console.warn("[EzMatch Engine] Help me write failed:", err);
       if (labelSpan) labelSpan.textContent = "Something went wrong";
       setTimeout(hideHelpMeWriteChip, 1800);
       return;
@@ -1067,7 +1067,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     if (!isHelpMeWriteEligible(el)) return;
     helpMeWriteTargetEl = el;
     positionHelpMeWriteChip(el);
-    const labelSpan = document.getElementById("tsenta-help-write-label");
+    const labelSpan = document.getElementById("ezmatch-help-write-label");
     if (labelSpan) labelSpan.textContent = "Help me write";
   });
 
@@ -1120,11 +1120,11 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       if (!(txt.includes("add") || txt.includes("+"))) continue;
 
       if (!expSatisfied && (txt.includes("experience") || txt.includes("work"))) {
-        console.log("⚡ [Tsenta Engine] Clicking '+' experience button (have", currentExpBlocks, "/ need", expTarget, "):", b);
+        console.log("⚡ [EzMatch Engine] Clicking '+' experience button (have", currentExpBlocks, "/ need", expTarget, "):", b);
         try { b.click(); } catch (e) {}
         expSatisfied = true; // one click per pass; re-count on the next 2s tick once the DOM updates
       } else if (!eduSatisfied && (txt.includes("education") || txt.includes("school"))) {
-        console.log("⚡ [Tsenta Engine] Clicking '+' education button (have", currentEduBlocks, "/ need", eduTarget, "):", b);
+        console.log("⚡ [EzMatch Engine] Clicking '+' education button (have", currentEduBlocks, "/ need", eduTarget, "):", b);
         try { b.click(); } catch (e) {}
         eduSatisfied = true;
       }
@@ -1495,12 +1495,12 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       return (el.value || "").toString().trim().length > 0;
     }).length;
 
-    console.log(`⚡ [Tsenta Engine] Scan complete. Filled ${filledCount} elements.`);
+    console.log(`⚡ [EzMatch Engine] Scan complete. Filled ${filledCount} elements.`);
 
     // Report back to parent workspace iframe
     try {
       window.parent.postMessage({
-        type: "TSENTA_SCAN_RESULTS",
+        type: "EZMATCH_SCAN_RESULTS",
         data: filledStatus
       }, "*");
     } catch(e){}
@@ -1509,7 +1509,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     // there's still nothing to fill), not just once at page load: a
     // dynamic React/Vue ATS form can still be empty at the very first
     // 500ms check and only render its real fields a second or two later.
-    createTsentaFloatingWidget();
+    createEzMatchFloatingWidget();
     updateInjectedWidgetUI(filledStatus);
     return filledStatus;
   }
@@ -1551,12 +1551,12 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   }
 
   function refreshWidgetHeader() {
-    const avatar = document.getElementById("tsenta-avatar");
+    const avatar = document.getElementById("ezmatch-avatar");
     if (!avatar) return;
     const name = (CANDIDATE_PROFILE.fullName || "").trim();
     avatar.textContent = name ? name.charAt(0).toUpperCase() : "?";
-    const nameEl = document.getElementById("tsenta-name");
-    const emailEl = document.getElementById("tsenta-email");
+    const nameEl = document.getElementById("ezmatch-name");
+    const emailEl = document.getElementById("ezmatch-email");
     if (nameEl) nameEl.textContent = name || "No profile loaded yet";
     if (emailEl) emailEl.textContent = CANDIDATE_PROFILE.email || "Open the extension popup to load your profile";
   }
@@ -1576,16 +1576,16 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     el.style.color = s.color;
   }
 
-  // Create Tsenta Injected Floating Widget DOM. Only appears on pages that
+  // Create EzMatch Injected Floating Widget DOM. Only appears on pages that
   // actually have form fields -- previously showed on every page the
   // extension was active on, including ones with nothing to fill.
-  function createTsentaFloatingWidget() {
+  function createEzMatchFloatingWidget() {
     if (widgetDismissedForThisPage) return;
-    if (document.getElementById("tsenta-floating-widget")) return;
+    if (document.getElementById("ezmatch-floating-widget")) return;
     if (document.querySelectorAll("input, textarea, select").length === 0) return;
 
     const container = document.createElement("div");
-    container.id = "tsenta-floating-widget";
+    container.id = "ezmatch-floating-widget";
     container.style.cssText = `
       position: fixed;
       top: 20px;
@@ -1606,19 +1606,19 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;">
         <div style="display: flex; align-items: center; gap: 8px;">
           <span style="background: #10b981; color: #ffffff; border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 900;">⚡</span>
-          <span style="font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: #f8fafc;">TSENTA AUTO-APPLY</span>
+          <span style="font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: #f8fafc;">EZMATCH AUTO-APPLY</span>
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
           <span style="background: rgba(16,185,129,0.18); color: #6ee7b7; border: 1px solid rgba(110,231,183,0.3); font-size: 9.5px; padding: 2px 7px; border-radius: 10px; font-weight: 700;">ACTIVE</span>
-          <button id="tsenta-close-btn" title="Dismiss" style="background: none; border: none; color: #94a3b8; font-size: 15px; line-height: 1; cursor: pointer; padding: 0 2px;">×</button>
+          <button id="ezmatch-close-btn" title="Dismiss" style="background: none; border: none; color: #94a3b8; font-size: 15px; line-height: 1; cursor: pointer; padding: 0 2px;">×</button>
         </div>
       </div>
 
       <div style="padding: 12px 14px; background: #ffffff; border-bottom: 1px solid #f1f5f9; display: flex; align-items: center; gap: 10px;">
-        <div id="tsenta-avatar" style="flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff;"></div>
+        <div id="ezmatch-avatar" style="flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff;"></div>
         <div style="min-width: 0;">
-          <div id="tsenta-name" style="font-size: 12.5px; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></div>
-          <div id="tsenta-email" style="font-size: 10.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></div>
+          <div id="ezmatch-name" style="font-size: 12.5px; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></div>
+          <div id="ezmatch-email" style="font-size: 10.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></div>
         </div>
       </div>
 
@@ -1628,28 +1628,28 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #334155;">
           <span>Contact info</span>
-          <span id="tsenta-badge-contact" style="font-weight: 700;">○ Not yet</span>
+          <span id="ezmatch-badge-contact" style="font-weight: 700;">○ Not yet</span>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #334155;">
           <span>Resume upload</span>
-          <span id="tsenta-badge-resume" style="font-weight: 700;">○ Checking...</span>
+          <span id="ezmatch-badge-resume" style="font-weight: 700;">○ Checking...</span>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #334155;">
           <span>Cover letter / summary</span>
-          <span id="tsenta-badge-cover" style="font-weight: 700;">○ Not yet</span>
+          <span id="ezmatch-badge-cover" style="font-weight: 700;">○ Not yet</span>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #334155;">
           <span>Work &amp; education</span>
-          <span id="tsenta-badge-exp" style="font-weight: 700;">○ Not yet</span>
+          <span id="ezmatch-badge-exp" style="font-weight: 700;">○ Not yet</span>
         </div>
-        <div id="tsenta-summary-count" style="font-size: 10.5px; color: #94a3b8; margin-top: 2px;"></div>
+        <div id="ezmatch-summary-count" style="font-size: 10.5px; color: #94a3b8; margin-top: 2px;"></div>
       </div>
 
       <div style="padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: #f8fafc; border-top: 1px solid #e2e8f0;">
-        <button id="tsenta-autofill-btn" style="width: 100%; padding: 10px; font-size: 12px; font-weight: 700; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff; border: none; border-radius: 7px; cursor: pointer; box-shadow: 0 2px 4px rgba(16, 185, 129, 0.25);">
+        <button id="ezmatch-autofill-btn" style="width: 100%; padding: 10px; font-size: 12px; font-weight: 700; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff; border: none; border-radius: 7px; cursor: pointer; box-shadow: 0 2px 4px rgba(16, 185, 129, 0.25);">
           ⚡ Auto-Fill This Page Now
         </button>
-        <button id="tsenta-submit-btn" style="width: 100%; padding: 10px; font-size: 12px; font-weight: 700; background: #ffffff; color: #334155; border: 1px solid #cbd5e1; border-radius: 7px; cursor: pointer;">
+        <button id="ezmatch-submit-btn" style="width: 100%; padding: 10px; font-size: 12px; font-weight: 700; background: #ffffff; color: #334155; border: 1px solid #cbd5e1; border-radius: 7px; cursor: pointer;">
           🚀 Submit Application
         </button>
       </div>
@@ -1657,19 +1657,19 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
 
     document.body.appendChild(container);
 
-    document.getElementById("tsenta-autofill-btn").onclick = function() {
+    document.getElementById("ezmatch-autofill-btn").onclick = function() {
       scanAndFillAllFields();
     };
-    document.getElementById("tsenta-submit-btn").onclick = function() {
+    document.getElementById("ezmatch-submit-btn").onclick = function() {
       attemptRealSubmit();
     };
-    document.getElementById("tsenta-close-btn").onclick = function() {
+    document.getElementById("ezmatch-close-btn").onclick = function() {
       widgetDismissedForThisPage = true;
       container.remove();
     };
 
     refreshWidgetHeader();
-    setWidgetBadge("tsenta-badge-resume", document.querySelectorAll('input[type="file"]').length > 0 ? "warn" : "none",
+    setWidgetBadge("ezmatch-badge-resume", document.querySelectorAll('input[type="file"]').length > 0 ? "warn" : "none",
       document.querySelectorAll('input[type="file"]').length > 0 ? "Upload manually" : "No resume field");
   }
 
@@ -1682,7 +1682,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   // here would be a real, misleading status for anyone using the extension
   // standalone, without that backend.
   function updateInjectedWidgetUI(st) {
-    if (!document.getElementById("tsenta-floating-widget")) return;
+    if (!document.getElementById("ezmatch-floating-widget")) return;
 
     // setElementValue() (used throughout the scan below) returns false for
     // an empty/falsy value without touching the DOM, but several call sites
@@ -1697,18 +1697,18 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     const hasRealProfile = Boolean(CANDIDATE_PROFILE.fullName || CANDIDATE_PROFILE.email);
 
     const contactFilled = hasRealProfile && (st.name || st.email || st.phone);
-    setWidgetBadge("tsenta-badge-contact", contactFilled ? "done" : "pending", contactFilled ? "Filled" : "Not yet");
+    setWidgetBadge("ezmatch-badge-contact", contactFilled ? "done" : "pending", contactFilled ? "Filled" : "Not yet");
 
     const hasFileInput = document.querySelectorAll('input[type="file"]').length > 0;
-    setWidgetBadge("tsenta-badge-resume", hasFileInput ? "warn" : "none", hasFileInput ? "Upload manually" : "No resume field");
+    setWidgetBadge("ezmatch-badge-resume", hasFileInput ? "warn" : "none", hasFileInput ? "Upload manually" : "No resume field");
 
     const coverFilled = hasRealProfile && st.coverLetter;
-    setWidgetBadge("tsenta-badge-cover", coverFilled ? "done" : "pending", coverFilled ? "Written" : "Not yet");
+    setWidgetBadge("ezmatch-badge-cover", coverFilled ? "done" : "pending", coverFilled ? "Written" : "Not yet");
 
     const workEduFilled = hasRealProfile && (st.experience || st.education);
-    setWidgetBadge("tsenta-badge-exp", workEduFilled ? "done" : "pending", workEduFilled ? "Filled" : "Not yet");
+    setWidgetBadge("ezmatch-badge-exp", workEduFilled ? "done" : "pending", workEduFilled ? "Filled" : "Not yet");
 
-    const countEl = document.getElementById("tsenta-summary-count");
+    const countEl = document.getElementById("ezmatch-summary-count");
     if (countEl) countEl.textContent = `${st.currentlyFilledCount || 0} of ${st.totalCount || 0} field${st.totalCount === 1 ? "" : "s"} filled`;
   }
 
@@ -1793,7 +1793,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   // is what lets the "Complete Your Profile" modal render the right input
   // (a toggle for a real 2-3 option radio, free text for a huge autocomplete
   // select where dumping thousands of options into the dashboard makes no
-  // sense -- matching how Tsenta's own UI handles this exact University
+  // sense -- matching how the reference design handles this exact University
   // field with a plain text box, not a giant dropdown).
   function getUnfilledRequiredFields() {
     const unresolved = [];
@@ -1931,7 +1931,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         label = getGroupQuestionText(container, optionLabels) || getFieldTextKey(el).slice(0, 60);
         type = "radio";
         options = optionLabels;
-        const weFilledThis = TSENTA_FILLED_GROUP_NAMES.has("radio:" + el.name);
+        const weFilledThis = EZMATCH_FILLED_GROUP_NAMES.has("radio:" + el.name);
         const checked = weFilledThis ? group.find((r) => r.checked) : null;
         value = checked ? (checked.labels && checked.labels[0] ? checked.labels[0].innerText.trim() : checked.value) : null;
       } else if (el.type === "checkbox") {
@@ -1947,7 +1947,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
           label = getGroupQuestionText(container, optionLabels) || getFieldTextKey(el).slice(0, 60);
           type = "checkboxGroup";
           options = optionLabels;
-          const weFilledThis = el.name && TSENTA_FILLED_GROUP_NAMES.has("checkbox:" + el.name);
+          const weFilledThis = el.name && EZMATCH_FILLED_GROUP_NAMES.has("checkbox:" + el.name);
           value = weFilledThis ? group.filter((c) => c.checked).map((c) => (c.labels && c.labels[0] ? c.labels[0].innerText.trim() : c.value)) : [];
         } else {
           label = getQuestionLabel(el) || getFieldTextKey(el).slice(0, 60);
@@ -1961,11 +1961,11 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
           // bind to a hidden checkbox that's correctly left unchecked AND
           // unmarked when no Application Default matches the question --
           // without this distinction that showed as a fabricated "No".
-          value = TSENTA_FILLED_ELEMENTS.has(el) ? (el.checked ? "Yes" : "No") : null;
+          value = EZMATCH_FILLED_ELEMENTS.has(el) ? (el.checked ? "Yes" : "No") : null;
         }
       } else if (el.tagName === "SELECT") {
         const allOptionTexts = Array.from(el.options).map((o) => o.text.trim()).filter(Boolean);
-        const weFilledThis = TSENTA_FILLED_ELEMENTS.has(el);
+        const weFilledThis = EZMATCH_FILLED_ELEMENTS.has(el);
         if (allOptionTexts.length > 20) {
           label = `Large selection field (${allOptionTexts.length} options)${el.name ? " - " + el.name : ""}`;
           type = "text";
@@ -1991,11 +1991,11 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         // the input and its sibling chosen-value chip.
         const container = el.closest('[class*="value-container"]');
         const singleValue = container && container.querySelector('[class*="single-value"]');
-        value = (TSENTA_FILLED_ELEMENTS.has(el) && singleValue && singleValue.innerText.trim()) ? singleValue.innerText.trim() : null;
+        value = (EZMATCH_FILLED_ELEMENTS.has(el) && singleValue && singleValue.innerText.trim()) ? singleValue.innerText.trim() : null;
       } else {
         label = getQuestionLabel(el) || getFieldTextKey(el).slice(0, 60);
         type = "text";
-        value = (TSENTA_FILLED_ELEMENTS.has(el) && el.value && el.value.trim()) ? el.value.trim() : null;
+        value = (EZMATCH_FILLED_ELEMENTS.has(el) && el.value && el.value.trim()) ? el.value.trim() : null;
       }
 
       snapshot.push({ label: label || "(unlabeled field)", type, value, options });
@@ -2010,7 +2010,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   // above are untouched. This exists so a direct driver doesn't need a fake
   // trusted-origin postMessage or a chrome.runtime shim just to reuse the
   // same field-filling + safety logic the extension uses.
-  window.__tsentaAutoFill = {
+  window.__ezmatchAutoFill = {
     setApiKey: (key) => { CANDIDATE_PROFILE.apiKey = key; },
     applyProfile: (prof) => applyRealProfile(prof),
     fillFromApplicationDefaults: () => fillFromApplicationDefaults(),
@@ -2022,7 +2022,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
 
   // Execute auto-fill immediately on load & periodically scan for dynamic fields
   setTimeout(() => {
-    createTsentaFloatingWidget();
+    createEzMatchFloatingWidget();
     scanAndFillAllFields();
   }, 500);
 

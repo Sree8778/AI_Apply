@@ -1,6 +1,6 @@
 """
 Build-time only: renders a simple placeholder app icon (dark background,
-lightning-bolt glyph matching the "Tsenta Engine" branding already used in
+lightning-bolt glyph matching the "EzMatch Engine" branding already used in
 extension/content.js's console logs) to a PNG, then converts it to a
 multi-resolution .ico for electron-builder.
 
