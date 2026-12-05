@@ -11,7 +11,7 @@
       "label": "Resume/CV ✱ ATTACH RESUME/CV",
       "options": null,
       "expected": [
-        "none"
+        "resume"
       ]
     },
     {

@@ -103,6 +103,8 @@
     CANDIDATE_PROFILE.username = personal.username || CANDIDATE_PROFILE.username;
     CANDIDATE_PROFILE.atsAccountPassword = (prof.applicationDefaults && prof.applicationDefaults.atsAccountPassword) || CANDIDATE_PROFILE.atsAccountPassword;
 
+    CANDIDATE_PROFILE.resumeFile = getActiveResumeFile(prof);
+
     if (typeof prof.summary === "string" && prof.summary.trim()) {
       CANDIDATE_PROFILE.summary = prof.summary.trim();
     }
@@ -203,6 +205,83 @@
       try { el.value = val; markFilled(el); } catch(e){}
       return false;
     }
+  }
+
+  // ---------------------------------------------------------------------
+  // Resume file upload
+  // ---------------------------------------------------------------------
+  // A script CAN set an <input type="file">'s files: build a File, put it in
+  // a DataTransfer, assign dataTransfer.files to input.files, then fire
+  // input/change so React/Vue dropzones pick it up. (automation_engine.py
+  // says this is impossible -- it is not; Chrome has allowed it since v62.)
+  // The Playwright desktop path keeps using set_input_files through
+  // window.__ezmatchAutoFill, which does NOT call this, so a file is never
+  // attached twice.
+  const RESUME_INPUT_RE = /resume|résumé|\bcv\b|curriculum vitae/;
+  const NON_RESUME_UPLOAD_RE = /cover.?letter|transcript|portfolio|photo|picture|headshot|certificat|writing sample|work sample|passport|identity|\bid proof/;
+
+  // The active resume version's uploaded file, as { base64, name } or null.
+  function getActiveResumeFile(prof) {
+    const resumes = (prof && Array.isArray(prof.resumes)) ? prof.resumes : [];
+    const active = resumes.find((r) => r && r.id === prof.activeResumeId && r.pdfBase64) ||
+                   resumes.find((r) => r && r.pdfBase64);
+    return active ? { base64: active.pdfBase64, name: active.name || "" } : null;
+  }
+
+  function base64ToResumeFile(resume) {
+    const b64 = (resume.base64 || "").replace(/^data:[^;]+;base64,/, "");
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    // Sniff the real format from the magic bytes rather than trusting a name.
+    const isPdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
+    const isDocx = !isPdf && bytes[0] === 0x50 && bytes[1] === 0x4b; // PK zip
+    const type = isDocx
+      ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      : "application/pdf";
+    let name = (resume.name || "").trim();
+    if (!/\.(pdf|docx?)$/i.test(name)) {
+      const base = (CANDIDATE_PROFILE.fullName || "Candidate").trim().replace(/\s+/g, "_");
+      name = `${base}_Resume${isDocx ? ".docx" : ".pdf"}`;
+    }
+    return new File([bytes], name, { type });
+  }
+
+  // Which file inputs should receive the resume. Hidden inputs count on
+  // purpose: most dropzones hide the real <input> behind a styled button.
+  function findResumeFileInputs() {
+    const inputs = Array.from(document.querySelectorAll('input[type="file"]'))
+      // Ashby's "Autofill from resume" helper runs its own parse pipeline;
+      // it is not the application's resume field.
+      .filter((el) => !el.closest('[class*="autofill" i]'))
+      .filter((el) => !(el.files && el.files.length)); // never replace a user's own choice
+    const keyed = inputs.map((el) => ({ el, key: `${getFieldTextKey(el)} ${(el.accept || "").toLowerCase()}` }));
+    const explicit = keyed.filter(({ key }) => RESUME_INPUT_RE.test(key) && !/cover.?letter/.test(key));
+    if (explicit.length) return explicit.map(({ el }) => el);
+    // Nothing says "resume": a single remaining generic upload ("Attach a
+    // file") is the resume on every real form seen so far.
+    const generic = keyed.filter(({ key }) => !NON_RESUME_UPLOAD_RE.test(key));
+    return generic.length === 1 ? [generic[0].el] : [];
+  }
+
+  function attachResumeFiles() {
+    if (!CANDIDATE_PROFILE.resumeFile) return 0;
+    let attached = 0;
+    for (const input of findResumeFileInputs()) {
+      try {
+        const dt = new DataTransfer();
+        dt.items.add(base64ToResumeFile(CANDIDATE_PROFILE.resumeFile));
+        input.files = dt.files;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        markFilled(input);
+        attached++;
+      } catch (err) {
+        console.warn("[EzMatch Engine] Could not attach resume:", err);
+      }
+    }
+    if (attached) console.log(`⚡ [EzMatch Engine] Attached resume to ${attached} upload field(s).`);
+    return attached;
   }
 
   // Cover Letter & Summary Generators
@@ -1461,10 +1540,10 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       // than picking a "safe-sounding" default that's still just a guess.
     });
 
-    // Check for File Uploads
-    if (document.querySelectorAll('input[type="file"]').length > 0) {
-      filledStatus.resume = true;
-    }
+    // Resume counts as done only when a file is actually attached -- this
+    // used to report true whenever ANY file input merely existed.
+    filledStatus.resume = Array.from(document.querySelectorAll('input[type="file"]'))
+      .some((el) => el.files && el.files.length > 0);
 
     // Cumulative (not pass-relative) status for the widget's category
     // badges -- filledStatus.name/email/phone/coverLetter/experience/
@@ -1735,10 +1814,12 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       if (event.data.apiKey) CANDIDATE_PROFILE.apiKey = event.data.apiKey;
       applyRealProfile(event.data.profile);
       fillFromApplicationDefaults();
+      attachResumeFiles();
       scanAndFillAllFields();
       fillQuestionsWithAI();
     } else if (event.data && event.data.type === "TRIGGER_AUTO_FILL") {
       fillFromApplicationDefaults();
+      attachResumeFiles();
       scanAndFillAllFields();
       fillQuestionsWithAI();
     }
@@ -1769,6 +1850,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         // that it's been noticed.
         (async () => {
           await fillFromApplicationDefaults();
+          attachResumeFiles();
           scanAndFillAllFields();
           await fillQuestionsWithAI();
           sendResponse && sendResponse({ success: true });

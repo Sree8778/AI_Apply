@@ -50,7 +50,7 @@
       "label": "Resume",
       "options": null,
       "expected": [
-        "none"
+        "resume"
       ]
     },
     {

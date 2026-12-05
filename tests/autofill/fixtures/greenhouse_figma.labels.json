@@ -129,7 +129,7 @@
       "label": "Attach",
       "options": null,
       "expected": [
-        "none"
+        "resume"
       ]
     },
     {

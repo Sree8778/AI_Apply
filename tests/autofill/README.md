@@ -41,7 +41,8 @@ name are fine.
 Vocabulary: `first_name`, `last_name`, `full_name`, `email`, `phone`,
 `linkedin`, `github`, `website`, `location`, `username`, `password`,
 `cover_letter`, `summary`, `school`, `degree`, `company`, `job_title`,
-`start_date`, `end_date`, `checked` (a checkbox ticked), `none` (leave empty:
+`start_date`, `end_date`, `resume` (the resume file attached), `checked` (a
+checkbox ticked), `none` (leave empty:
 screening, EEO and consent questions belong to the AI or the user).
 
 When a change legitimately improves the scores, accept them with

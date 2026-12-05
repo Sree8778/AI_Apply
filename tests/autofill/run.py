@@ -53,6 +53,13 @@ SENTINEL_PROFILE = {
     ],
     "education": [{"institution": "Zschool0", "degree": "Zdegree0", "dates": "2019"}],
     "applicationDefaults": {"atsAccountPassword": "Zpassword9!"},
+    # Smallest valid PDF ("%PDF-1.4 ... %%EOF"); its filename is the sentinel.
+    "activeResumeId": "r1",
+    "resumes": [{
+        "id": "r1",
+        "name": "Zresume.pdf",
+        "pdfBase64": "JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCnRyYWlsZXI8PC9Sb290IDEgMCBSPj4KJSVFT0Y=",
+    }],
 }
 
 EXACT_VALUES = {
@@ -78,6 +85,7 @@ EXACT_VALUES = {
     "01/2020": "start_date",
     "06/2022": "start_date",
     "05/2022": "end_date",
+    "file:Zresume.pdf": "resume",
 }
 
 CHROME_STUB = """
@@ -95,7 +103,9 @@ window.chrome = {
 READ_FIELDS_JS = """
 () => Array.from(document.querySelectorAll('[data-harness-id]')).map((el) => ({
   id: el.getAttribute('data-harness-id'),
-  value: (el.type === 'checkbox' || el.type === 'radio')
+  value: el.type === 'file'
+    ? (el.files && el.files.length ? 'file:' + el.files[0].name : '')
+    : (el.type === 'checkbox' || el.type === 'radio')
     ? (el.checked ? '__checked__' : '')
     : (el.value || '').toString().trim(),
 }))

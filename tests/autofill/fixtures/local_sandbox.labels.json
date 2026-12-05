@@ -63,7 +63,7 @@
       "label": "Resume/CV *",
       "options": null,
       "expected": [
-        "none"
+        "resume"
       ]
     },
     {
