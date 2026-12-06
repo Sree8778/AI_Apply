@@ -29,3 +29,6 @@ firebase-debug.log
 # -- copies of dashboard/backend plus a vendored ~150-300MB Python runtime)
 desktop/resources/
 desktop/dist-installer/
+
+# Local job index (python -m job_index), rebuilt by the crawler
+backend/data/

@@ -868,6 +868,78 @@ def api_auto_apply_submit():
         traceback.print_exc()
         import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
 
+_job_index = None
+_ATS_LABELS = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday",
+               "smartrecruiters": "SmartRecruiters", "workable": "Workable", "recruitee": "Recruitee",
+               "jsonld": "Company site"}
+
+
+def get_job_index():
+    """The local job index (backend/data/job_index.sqlite3), filled by
+    `python -m job_index crawl`. None until it holds open postings."""
+    global _job_index
+    if _job_index is None:
+        from job_index import Store, DEFAULT_DB
+        if not DEFAULT_DB.exists():
+            return None
+        _job_index = Store(DEFAULT_DB)
+    return _job_index if _job_index.stats()["open_postings"] else None
+
+
+def _index_job_to_card(row, skills_list):
+    """An index posting in the shape the dashboard's job cards use."""
+    text = f"{row['title']} {row.get('description') or ''}".lower()
+    matched = [s for s in skills_list if re.search(r"(?<![a-z0-9])" + re.escape(s) + r"(?![a-z0-9])", text)]
+    description = row.get("description") or ""
+    return {
+        "id": f"{row['ats']}_{row['external_id']}",
+        "title": row["title"],
+        "company": row.get("company") or row["token"],
+        "location": row.get("location") or ("Remote" if row.get("remote") else "Not specified"),
+        "remote": row.get("remote"),
+        "url": row.get("url") or "",
+        "applyUrl": row.get("apply_url") or row.get("url") or "",
+        "postedAt": row.get("posted_at") or "",
+        "department": row.get("department") or "",
+        "employmentType": row.get("employment_type") or "",
+        "source": _ATS_LABELS.get(row["ats"], row["ats"]),
+        "salary": row.get("salary") or "N/A",
+        "logo": "",
+        "tags": [row["ats"], "apply"],
+        "description": description[:600] + ("..." if len(description) > 600 else ""),
+        "matchedSkills": matched,
+        "matchScore": min(98, 70 + 8 * len(matched)),
+    }
+
+
+def search_job_index(index, query, location="", skills="", remote=None, days=None, limit=30, offset=0):
+    loc = (location or "").strip()
+    if loc.lower() == "remote":  # the dashboard's default location means "remote jobs"
+        loc, remote = "", True
+    rows = index.search(query, location=loc or None, remote=remote, posted_within_days=days,
+                        limit=limit, offset=offset)
+    skills_list = [s.strip().lower() for s in (skills or "").split(",") if s.strip()]
+    return [_index_job_to_card(r, skills_list) for r in rows]
+
+
+@app.route('/api/jobs/search', methods=['GET'])
+def api_jobs_search():
+    """Search the local job index: q, location, remote=1, days, skills, limit, offset."""
+    index = get_job_index()
+    if index is None:
+        return jsonify({"error": "The job index is empty. Run: python -m job_index seed && python -m job_index crawl"}), 503
+    try:
+        limit = max(1, min(int(request.args.get('limit', 30)), 100))
+        offset = max(0, int(request.args.get('offset', 0)))
+        days = int(request.args['days']) if request.args.get('days') else None
+    except ValueError:
+        return jsonify({"error": "limit, offset and days must be numbers"}), 400
+    remote = True if request.args.get('remote') in ('1', 'true') else None
+    jobs = search_job_index(index, request.args.get('q', ''), request.args.get('location', ''),
+                            request.args.get('skills', ''), remote=remote, days=days, limit=limit, offset=offset)
+    return jsonify({"jobs": jobs, "stats": index.stats()}), 200
+
+
 @app.route('/api/search-jobs', methods=['GET'])
 def api_search_jobs():
     query = request.args.get('query', '')
@@ -882,6 +954,13 @@ def api_search_jobs():
 
     try:
         print(f"[API] Searching jobs for query: '{query}' at location: '{location}'")
+
+        # The local job index (thousands of boards, refreshed by the crawler,
+        # with descriptions) when it has been built; otherwise the live
+        # fetch of the curated boards below.
+        index = get_job_index()
+        if index is not None:
+            return jsonify(search_job_index(index, query, location, skills)), 200
 
         # Real postings from companies' own Greenhouse/Lever/Ashby boards --
         # platforms this product's autofill engine actually supports --
