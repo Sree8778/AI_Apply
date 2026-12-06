@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Widget zoo - EzMatch driver tests</title>
+<!--
+  Scripted stand-ins for the custom widgets real application forms use,
+  each behaving the way the real one does where it matters to a filler:
+    A  react-select combobox (Greenhouse): menu opens on mousedown, options
+       rendered with id react-select-<inputId>-option-N, chip shows the pick
+    B  Workday dropdown: <button aria-haspopup="listbox"> whose list is
+       appended to the end of <body> with no aria-controls link back
+    C  WAI-ARIA radio group made of <div role="radio">
+    D  location type-ahead that clears any text not picked from its list
+    E  masked phone input whose state follows only trusted input events and
+       re-renders from that state on blur, undoing direct value writes
+    F  a field that rejects whatever is put in it (must be reported)
+  Traps: an always-open country-code list holding a "No" option (a
+  page-wide option scan would pick from it), and a dropdown with no saved
+  answer (must be left alone).
+-->
+<style>
+  body { font-family: sans-serif; max-width: 700px; margin: 2rem auto; }
+  .field { margin: 1.2rem 0; }
+  label, .q { display: block; font-weight: 600; margin-bottom: .3rem; }
+  [role=listbox] { border: 1px solid #999; list-style: none; margin: 0; padding: 0; background: #fff; }
+  [role=option] { padding: 4px 8px; cursor: pointer; }
+  [role=radio] { display: inline-block; border: 1px solid #999; padding: 4px 10px; cursor: pointer; }
+  [role=radio][aria-checked=true] { background: #cde; }
+  .select__control { border: 1px solid #999; padding: 4px; }
+</style>
+</head>
+<body>
+<h1>Apply: Platform Engineer</h1>
+<form id="apply" onsubmit="window.__submitted = true; return false">
+  <div class="field"><label for="first">First name</label><input id="first" name="first_name"></div>
+
+  <div class="field">
+    <label for="ph">Phone</label>
+    <div style="display:flex; gap:8px">
+      <!-- Trap: an open country-code list, already on screen before anything is clicked. -->
+      <ul role="listbox" id="country-codes" aria-label="Country code" style="max-height:60px; overflow:auto">
+        <li role="option">+1 United States</li><li role="option">No</li><li role="option">Yes</li>
+      </ul>
+      <input id="ph" type="tel">
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="li">LinkedIn profile</label><input id="li" name="linkedin">
+  </div>
+
+  <div class="field">
+    <label for="loc">Current location</label>
+    <input id="loc" role="combobox" aria-autocomplete="list" aria-controls="loc-list" aria-expanded="false" autocomplete="off">
+    <ul id="loc-list" role="listbox" hidden></ul>
+  </div>
+
+  <div class="field">
+    <label id="q-spons-label" for="q-spons">Will you now or in the future require visa sponsorship?</label>
+    <div class="select__control"><div class="select__value-container">
+      <div class="select__placeholder">Select...</div>
+      <div class="select__input-container">
+        <input id="q-spons" role="combobox" aria-autocomplete="list" aria-haspopup="true" aria-expanded="false"
+               aria-labelledby="q-spons-label" autocomplete="off">
+      </div>
+    </div></div>
+    <div class="select__menu-slot"></div>
+  </div>
+
+  <div class="field">
+    <span class="q" id="wd-auth-label">Are you legally authorized to work in the United States?</span>
+    <button type="button" id="wd-auth" aria-haspopup="listbox" aria-labelledby="wd-auth-label">Select One</button>
+  </div>
+
+  <div class="field">
+    <span class="q" id="wd-source-label">How did you hear about us?</span>
+    <button type="button" id="wd-source" aria-haspopup="listbox" aria-labelledby="wd-source-label">Select One</button>
+  </div>
+
+  <div class="field">
+    <div class="q" id="reloc-label">Are you willing to relocate?</div>
+    <div role="radiogroup" aria-labelledby="reloc-label">
+      <div role="radio" aria-checked="false" tabindex="0">Yes</div>
+      <div role="radio" aria-checked="false" tabindex="-1">No</div>
+    </div>
+  </div>
+
+  <button type="submit">Submit application</button>
+</form>
+
+<script>
+(() => {
+  window.__trapPicked = null;
+  document.querySelectorAll("#country-codes [role=option]").forEach((o) =>
+    o.addEventListener("click", () => { window.__trapPicked = o.textContent; }));
+
+  // A: react-select
+  const rs = document.getElementById("q-spons");
+  const slot = document.querySelector(".select__menu-slot");
+  const vc = document.querySelector(".select__value-container");
+  rs.addEventListener("mousedown", () => {
+    setTimeout(() => {
+      if (rs.getAttribute("aria-expanded") === "true") return;
+      rs.setAttribute("aria-expanded", "true");
+      slot.innerHTML = '<div class="select__menu" role="listbox">'
+        + ["Yes", "No"].map((t, i) => `<div role="option" id="react-select-q-spons-option-${i}">${t}</div>`).join("")
+        + "</div>";
+      slot.querySelectorAll("[role=option]").forEach((o) => o.addEventListener("click", () => {
+        vc.querySelector(".select__placeholder").outerHTML = `<div class="select__single-value">${o.textContent}</div>`;
+        slot.innerHTML = "";
+        rs.setAttribute("aria-expanded", "false");
+      }));
+    }, 120);
+  });
+  rs.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { slot.innerHTML = ""; rs.setAttribute("aria-expanded", "false"); }
+  });
+
+  // B: Workday dropdowns -- list appended to <body>, no aria-controls.
+  function workday(button, options) {
+    let list = null;
+    const close = () => { if (list) list.remove(); list = null; button.setAttribute("aria-expanded", "false"); };
+    button.addEventListener("click", () => {
+      if (list) return close();
+      setTimeout(() => {
+        list = document.createElement("ul");
+        list.setAttribute("role", "listbox");
+        list.innerHTML = options.map((t) => `<li role="option">${t}</li>`).join("");
+        list.querySelectorAll("[role=option]").forEach((o) => o.addEventListener("click", () => {
+          button.textContent = o.textContent;
+          close();
+        }));
+        document.body.appendChild(list);
+        button.setAttribute("aria-expanded", "true");
+      }, 200);
+    });
+    button.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  }
+  workday(document.getElementById("wd-auth"), ["Yes", "No"]);
+  workday(document.getElementById("wd-source"), ["LinkedIn", "Referral", "Company website"]);
+
+  // C: ARIA radio group
+  document.querySelectorAll("[role=radio]").forEach((r) => r.addEventListener("click", () => {
+    r.parentElement.querySelectorAll("[role=radio]").forEach((x) => x.setAttribute("aria-checked", "false"));
+    r.setAttribute("aria-checked", "true");
+  }));
+
+  // D: location type-ahead; free text that was not picked is cleared on blur.
+  const loc = document.getElementById("loc");
+  const locList = document.getElementById("loc-list");
+  const PLACES = ["Zcity, Zstate, Zland", "Zcity Heights, Otherstate, Zland", "Berlin, Germany"];
+  let picked = false, timer = null;
+  loc.addEventListener("input", () => {
+    picked = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const q = loc.value.toLowerCase().split(",")[0].trim();
+      const hits = q ? PLACES.filter((p) => p.toLowerCase().startsWith(q)) : [];
+      locList.innerHTML = hits.map((h) => `<li role="option">${h}</li>`).join("");
+      locList.hidden = !hits.length;
+      loc.setAttribute("aria-expanded", String(Boolean(hits.length)));
+      locList.querySelectorAll("[role=option]").forEach((o) => o.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        loc.value = o.textContent;
+        picked = true;
+        locList.hidden = true;
+        loc.setAttribute("aria-expanded", "false");
+      }));
+    }, 200);
+  });
+  loc.addEventListener("blur", () => { if (!picked) loc.value = ""; locList.hidden = true; });
+
+  // E: masked phone: its state follows only trusted input events (what
+  // real typing produces); blur re-renders from state, undoing direct writes.
+  const ph = document.getElementById("ph");
+  let digits = "";
+  const fmt = (d) => d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d;
+  ph.addEventListener("input", (e) => {
+    if (!e.isTrusted) return;
+    digits = ph.value.replace(/\D/g, "").slice(0, 10);
+    ph.value = fmt(digits);
+  });
+  ph.addEventListener("blur", () => { ph.value = fmt(digits); });
+
+  // F: rejects everything put in it.
+  const li = document.getElementById("li");
+  li.addEventListener("blur", () => { li.value = ""; });
+  li.addEventListener("input", () => setTimeout(() => { li.value = ""; }, 50));
+})();
+</script>
+</body>
+</html>

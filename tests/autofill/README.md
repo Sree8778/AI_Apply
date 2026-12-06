@@ -98,3 +98,18 @@ end to end against `sources/custom_shadow_dom.src.html`:
 ```powershell
 backend\.venv\Scripts\python.exe -m unittest discover -s tests\autofill -p "test_*.py"
 ```
+
+## Custom widgets and fill verification
+
+The capture fixtures are static, so they cannot test widgets that react to
+clicks. `widgets/widget_zoo.html` keeps its scripts and imitates how the
+real widgets behave: a react-select combobox, a Workday button dropdown
+whose list is appended to `<body>`, a `<div role="radio">` group, a location
+type-ahead that clears text not picked from its list, a masked phone input
+that ignores script-made input events, and a field that rejects anything
+written to it. It also holds two traps: an always-open, unrelated list of
+options, and a dropdown with no saved answer, which must stay empty.
+`test_widgets.py` runs the full fill on it (through the extension message
+and through the automation engine's API) and checks each widget plus the
+fill report: `verified`, `repaired` (held after being retyped) or
+`needs_review` (blocks auto-submit).

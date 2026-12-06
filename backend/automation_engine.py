@@ -419,6 +419,9 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 for _ in range(3):
                     target.evaluate("() => window.__ezmatchAutoFill.scanAndFill()")
                     page.wait_for_timeout(1500)
+                # Location fields that only keep a value picked from their
+                # suggestion list: type the city, pick the matching suggestion.
+                target.evaluate("() => window.__ezmatchAutoFill.driveTypeaheads()")
 
             # Some ATS platforms (Workday, iCIMS, UltiPro/UKG) require
             # logging into or creating an account before the real
@@ -562,6 +565,16 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
             form_frame.evaluate("() => window.__ezmatchAutoFill.fillQuestionsWithAI()")
             page.wait_for_timeout(1000)
 
+            # Re-read every value the fill set: frameworks can quietly undo a
+            # write (masked inputs, type-aheads, controlled components).
+            fill_report = form_frame.evaluate("() => window.__ezmatchAutoFill.verifyFills()") or []
+            not_kept = [r for r in fill_report if r.get("status") == "needs_review"]
+            repaired = [r for r in fill_report if r.get("status") == "repaired"]
+            if repaired:
+                log(f"Re-typed {len(repaired)} field(s) the page had reset: {', '.join(r['label'][:40] for r in repaired[:5])}")
+            if not_kept:
+                log(f"{len(not_kept)} field(s) did not keep their value: {', '.join(r['label'][:40] for r in not_kept[:5])}")
+
             unfilled_required = form_frame.evaluate("() => window.__ezmatchAutoFill.getUnfilledRequiredFields()") or []
             filled_fields = form_frame.evaluate("() => window.__ezmatchAutoFill.getAllFormFieldsSnapshot()") or []
 
@@ -597,7 +610,10 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
             # required fields still empty just because the mode says 'auto'.
             auto_submit_blocked = False
             if mode == 'auto':
-                if unfilled_required:
+                if not_kept:
+                    auto_submit_blocked = True
+                    log("Auto-submit blocked: some filled values did not hold on the page; review them first.")
+                elif unfilled_required:
                     auto_submit_blocked = True
                     # getUnfilledRequiredFields() now returns {label, type,
                     # options} dicts (richer shape for the Complete-Your-
@@ -646,6 +662,7 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 "proof_screenshot": proof_b64,
                 "unfilled_required_fields": unfilled_required,
                 "filled_fields": filled_fields,
+                "fill_report": fill_report,
                 "auto_submit_blocked": auto_submit_blocked,
                 "logs": result_log,
             }

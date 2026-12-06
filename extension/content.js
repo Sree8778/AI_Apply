@@ -197,6 +197,7 @@
     // fits the human-in-the-middle review this app is built around better
     // than an empty field that's easy to miss.
     const skipFocus = opts && opts.skipBlur;
+    recordIntent(el, val, skipFocus ? "location" : "text");
     try {
       if (!skipFocus) el.focus();
 
@@ -215,6 +216,12 @@
         descriptor.set.call(el, val);
       } else {
         el.value = val;
+      }
+      // A <select> silently refuses a value that is none of its options:
+      // nothing was filled, so nothing is marked or verified.
+      if (el.tagName === "SELECT" && el.value !== String(val)) {
+        FILL_INTENTS.delete(el);
+        return false;
       }
 
       if (skipFocus) {
@@ -718,34 +725,6 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     return null;
   }
 
-  // Polls for a just-opened ARIA-combobox's rendered options, scoped
-  // strictly to THIS input (never a page-wide role="option" scan --
-  // confirmed real and dangerous: a page can have more than one such
-  // widget, e.g. Greenhouse's own phone-country-code picker sitting right
-  // next to the eligibility questions, and a page-wide scan can find that
-  // completely unrelated, already-mounted ~200-option listbox instead of
-  // "nothing rendered yet" -- clicking whichever one coincidentally
-  // string-matched would silently corrupt an unrelated field). Gives up
-  // and returns an empty array after ~1.5s if nothing scoped ever renders,
-  // which the caller treats as "leave this field blank".
-  async function waitForComboboxOptions(comboInput, maxMs = 3000) {
-    const getScoped = () => {
-      const idScoped = comboInput.id
-        ? [...deepQueryAll(`[id^="react-select-${CSS.escape(comboInput.id)}-option"]`)]
-        : [];
-      if (idScoped.length) return idScoped;
-      const ariaControls = comboInput.getAttribute("aria-controls");
-      return ariaControls ? [...(document.getElementById(ariaControls)?.querySelectorAll('[role="option"]') || [])] : [];
-    };
-    const start = Date.now();
-    while (Date.now() - start < maxMs) {
-      const found = getScoped();
-      if (found.length) return found;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    return [];
-  }
-
   async function fillFromApplicationDefaults() {
     const profile = CANDIDATE_PROFILE.rawProfile;
     if (!profile) return;
@@ -767,7 +746,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       const match = matchOptionForDefault(storedValue, optionLabels);
       if (!match) return;
       const idx = optionLabels.indexOf(match);
-      if (idx !== -1) { group[idx].click(); markFilled(group[idx]); }
+      if (idx !== -1) { group[idx].click(); markFilled(group[idx]); recordIntent(group[idx], match, "radio", question); }
     });
 
     deepQueryAll("select").forEach((sel) => {
@@ -788,6 +767,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         sel.value = opt.value;
         sel.dispatchEvent(new Event("change", { bubbles: true }));
         markFilled(sel);
+        recordIntent(sel, match, "choice", question);
       }
     });
 
@@ -834,90 +814,13 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       if (hiddenCheckbox) markFilled(hiddenCheckbox);
     });
 
-    // ARIA-combobox dropdowns (react-select and similar libraries --
-    // confirmed real on Greenhouse's newer UI: eligibility/sponsorship
-    // questions render as an <input aria-autocomplete="list"
-    // aria-haspopup="true"> bound to a click-to-open <div role="option">
-    // list, NOT a native <select> -- so neither the native-select handling
-    // above nor a radio group existed to answer them, leaving critical
-    // eligibility questions (work authorization, visa sponsorship) silently
-    // blank on one of the most common ATS platforms in use. This is the
-    // standard WAI-ARIA combobox authoring pattern, not something
-    // Greenhouse-specific, so it should generalize to other sites/
-    // libraries built the same way.
-    //
-    // Fully resolved (opened, waited for its options to render, and
-    // clicked) one at a time, sequentially, before moving to the next
-    // field or returning -- confirmed real this MUST happen this way:
-    // opening the dropdown is an async React state update, and a first
-    // version of this that opened it and left resolving the now-rendered
-    // options to a LATER scanAndFillAllFields pass lost the race every
-    // time, because that same later pass's own main loop focuses other
-    // fields in DOM order first, and react-select closes its menu on
-    // blur -- so by the time anything came back to check, the menu had
-    // already closed again. Awaiting the open here, before this function
-    // (or anything else) touches another field, avoids that race entirely.
-    const comboInputs = [...deepQueryAll('input[aria-autocomplete="list"][aria-haspopup="true"]')];
-    for (const comboInput of comboInputs) {
-      if (comboInput.disabled || comboInput.getAttribute("aria-expanded") === "true") continue;
-      // react-select's real DOM nesting (confirmed via live inspection):
-      // <div class="select__value-container"><div class="select__single-
-      // value">Yes</div><div class="select__input-container"><input .../>
-      // </div></div> -- the chosen-value chip is a SIBLING of the input's
-      // own wrapper, not a descendant of it, so climbing from the input
-      // (or its immediate parent, both of whose own classes also contain
-      // "select" and so wrongly self-match a generic '[class*="select"]'
-      // search) never reaches a container that actually contains both.
-      // "value-container" is the specific, minimal common ancestor.
-      const container = comboInput.closest('[class*="value-container"]');
-      // Already answered: react-select swaps the input for a rendered
-      // "single value" chip/text once a choice is made.
-      if (container && container.querySelector('[class*="singleValue"], [class*="single-value"]')) continue;
-      const labelledBy = comboInput.getAttribute("aria-labelledby");
-      const labelEl = (labelledBy && document.getElementById(labelledBy.split(" ")[0])) || (comboInput.labels && comboInput.labels[0]);
-      const question = labelEl ? labelEl.innerText.trim() : "";
-      if (!question) continue;
-      const storedValue = resolveApplicationDefaultValue(question, defaults, savedAnswers);
-      if (!storedValue) continue;
-      // A plain el.click() only dispatches a single synthetic "click"
-      // MouseEvent -- confirmed real that react-select's own open handler
-      // doesn't react to that (aria-expanded stayed "false"), only to a
-      // fuller pointerdown/mousedown/...-/click sequence with real
-      // coordinates and button state, the way an actual mouse click
-      // dispatches. Reusing the coordinates across all the events (not
-      // just letting each default) matters -- react-select reads them to
-      // confirm the down/up pair targeted the same control.
-      const rect = comboInput.getBoundingClientRect();
-      const base = { bubbles: true, cancelable: true, view: window, clientX: rect.x + 5, clientY: rect.y + 5, button: 0 };
-      comboInput.dispatchEvent(new PointerEvent("pointerdown", { ...base, buttons: 1 }));
-      comboInput.dispatchEvent(new MouseEvent("mousedown", { ...base, buttons: 1 }));
-      comboInput.focus();
-      comboInput.dispatchEvent(new PointerEvent("pointerup", { ...base, buttons: 0 }));
-      comboInput.dispatchEvent(new MouseEvent("mouseup", { ...base, buttons: 0 }));
-      comboInput.dispatchEvent(new MouseEvent("click", { ...base, buttons: 0 }));
-
-      const optionEls = await waitForComboboxOptions(comboInput);
-      if (!optionEls.length) {
-        // Confirmed real on a live GitLab posting: react-select's listbox
-        // can simply render slower than this wait for a field further down
-        // a long form, leaving the combobox stuck OPEN (aria-expanded still
-        // "true") with nothing selected once this loop moves on -- Escape
-        // closes it cleanly instead of leaving a dangling open dropdown
-        // that a later scanAndFillAllFields pass, or the candidate, would
-        // otherwise have to deal with.
-        comboInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        continue; // never rendered -- leave blank rather than guess
-      }
-      const optionLabels = optionEls.map((o) => o.innerText.trim());
-      const match = matchOptionForDefault(storedValue, optionLabels);
-      const idx = optionLabels.indexOf(match);
-      if (idx !== -1) {
-        optionEls[idx].click();
-        markFilled(comboInput);
-      } else {
-        comboInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      }
-    }
+    // Custom dropdowns (react-select, Workday's button + listbox, any
+    // WAI-ARIA combobox) and <div role="radio"> groups: see the widget
+    // drivers below. Each is opened, resolved and closed before the next
+    // one is touched -- react-select closes its menu on blur, so leaving
+    // the pick to a later pass loses the race (confirmed on Greenhouse).
+    await driveDropdownWidgets(defaults, savedAnswers);
+    await driveAriaRadioGroups(defaults, savedAnswers);
 
     // Free-text fields with a saved one-off answer (e.g. a previously-typed
     // "Preferred Name" or similar) -- structured Application Defaults don't
@@ -933,6 +836,299 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         if (saved) setElementValue(el, saved);
       });
     }
+  }
+
+  // ---------------------------------------------------------------------
+  // Widget drivers and fill verification
+  // ---------------------------------------------------------------------
+  // Custom widgets (react-select comboboxes, Workday's button+listbox
+  // dropdowns, <div role="radio"> groups, location type-aheads) are driven
+  // the way a person uses them: open, wait for the options, click one.
+  // Every value this file sets is recorded as an intent; verifyFills() re-
+  // reads each one after the page has had time to re-render, retries a
+  // reverted text field once by real typing, and reports what still does
+  // not hold, so a "filled" badge never claims more than the page shows.
+
+  const FILL_INTENTS = new Map(); // element -> { label, expected, kind }
+
+  // Inputs a person types text into. A file input, checkbox or button
+  // given a text value by a wrong match is not an intent to verify, and
+  // must never be "retyped" (execCommand would type into another field).
+  const TEXT_ENTRY_TYPES = new Set(["", "text", "email", "tel", "url", "search", "number", "password"]);
+  function isTextEntry(el) {
+    return el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TEXT_ENTRY_TYPES.has((el.getAttribute("type") || "").toLowerCase()));
+  }
+
+  function recordIntent(el, expected, kind, label) {
+    if (!el || expected == null || expected === "") return;
+    if ((kind === "text" || kind === "location") && el.tagName !== "SELECT" && !isTextEntry(el)) return;
+    FILL_INTENTS.set(el, { expected: String(expected), kind, label: label || getQuestionLabel(el) || el.name || "" });
+  }
+
+  const looseText = (s) => (s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const digitsOf = (s) => (s || "").replace(/\D/g, "");
+
+  // What a widget currently shows, for comparison with what was intended.
+  function readWidgetValue(el, kind) {
+    if (kind === "radio") return el.checked || el.getAttribute("aria-checked") === "true" ? "__checked__" : "";
+    if (el.tagName === "SELECT") {
+      if (kind !== "choice") return el.value;
+      return el.selectedIndex >= 0 ? el.options[el.selectedIndex].text.trim() : "";
+    }
+    if (kind === "combobox") {
+      const vc = el.closest('[class*="value-container"], [class*="ValueContainer"]');
+      const chip = vc && vc.querySelector('[class*="singleValue"], [class*="single-value"]');
+      if (chip) return chip.innerText.trim();
+      if (el.tagName === "BUTTON" || el.getAttribute("role") === "combobox" && el.tagName !== "INPUT") return (el.innerText || "").trim();
+    }
+    return (el.value || "").toString().trim();
+  }
+
+  function valueHolds(actual, expected, kind) {
+    if (kind === "radio") return actual === "__checked__";
+    if (!actual) return false;
+    const e = digitsOf(expected);
+    if (e.length >= 7 && digitsOf(actual).endsWith(e)) return true; // masked phone: "(555) 000-1234"
+    const a = looseText(actual), x = looseText(expected);
+    return a === x || (x.length >= 3 && a.includes(x)) || (kind === "location" && a.length >= 2 && x.startsWith(a.split(" ")[0]));
+  }
+
+  // Types like a person: execCommand's input event is trusted, which masked
+  // inputs that ignore a script-made "input" event do accept.
+  //
+  // execCommand types into WHATEVER has focus. If el cannot take focus
+  // (hidden, disabled, inert), the text would land in the previously
+  // focused field -- confirmed in the harness: a hidden location field's
+  // city got appended to "LinkedIn Profile". So it only types once el
+  // itself is the focused element, with exactly its own text selected.
+  function typeLikeUser(el, text) {
+    try {
+      if (!isTextEntry(el) || !isRendered(el) || el.disabled || el.readOnly) return false;
+      el.focus();
+      const root = el.getRootNode();
+      if ((root.activeElement || document.activeElement) !== el) return false;
+      try {
+        el.setSelectionRange(0, (el.value || "").length);
+      } catch (e) {
+        if (typeof el.select === "function") el.select(); // types without selection ranges (email)
+      }
+      return document.execCommand("insertText", false, text);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function fullClick(el) {
+    const rect = el.getBoundingClientRect();
+    const base = { bubbles: true, cancelable: true, composed: true, view: window,
+                   clientX: rect.x + Math.min(5, rect.width / 2), clientY: rect.y + Math.min(5, rect.height / 2), button: 0 };
+    el.dispatchEvent(new PointerEvent("pointerdown", { ...base, buttons: 1 }));
+    el.dispatchEvent(new MouseEvent("mousedown", { ...base, buttons: 1 }));
+    if (typeof el.focus === "function") el.focus();
+    el.dispatchEvent(new PointerEvent("pointerup", { ...base, buttons: 0 }));
+    el.dispatchEvent(new MouseEvent("mouseup", { ...base, buttons: 0 }));
+    el.dispatchEvent(new MouseEvent("click", { ...base, buttons: 0 }));
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function visibleListboxes() {
+    return deepQueryAll('[role="listbox"]').filter(isRendered);
+  }
+
+  // Options belonging to THIS trigger only: its aria-controls/aria-owns
+  // listbox, react-select's id-scoped options, or else a listbox that was
+  // not on screen before the trigger was opened (Workday renders its list
+  // at the end of <body>, with no link back) -- and only if exactly one
+  // appeared. Never a page-wide [role=option] scan: confirmed real that a
+  // page can hold another, already-open list (Greenhouse's ~200-option
+  // phone-country picker next to the eligibility questions), and clicking
+  // whatever string-matched there would corrupt an unrelated field.
+  async function waitForOwnOptions(trigger, listboxesBefore, maxMs = 3000) {
+    const start = Date.now();
+    while (Date.now() - start < maxMs) {
+      const ids = [trigger.getAttribute("aria-controls"), trigger.getAttribute("aria-owns")]
+        .filter(Boolean).join(" ").split(/\s+/).filter(Boolean);
+      for (const id of ids) {
+        const box = document.getElementById(id);
+        const opts = box ? [...box.querySelectorAll('[role="option"]')].filter(isRendered) : [];
+        if (opts.length) return opts;
+      }
+      if (trigger.id) {
+        const rs = deepQueryAll(`[id^="react-select-${CSS.escape(trigger.id)}-option"]`).filter(isRendered);
+        if (rs.length) return rs;
+      }
+      const fresh = visibleListboxes().filter((b) => !listboxesBefore.includes(b));
+      if (fresh.length === 1) {
+        const opts = [...fresh[0].querySelectorAll('[role="option"]')].filter(isRendered);
+        if (opts.length) return opts;
+      }
+      await sleep(100);
+    }
+    return [];
+  }
+
+  function closePopup(trigger) {
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+  }
+
+  // Dropdown-like custom widgets that still show no answer.
+  const DROPDOWN_SELECTOR = [
+    'input[role="combobox"]', 'input[aria-autocomplete="list"]',
+    'button[aria-haspopup="listbox"]', '[role="combobox"]:not(input):not(select)',
+  ].join(", ");
+  const PLACEHOLDER_RE = /^(|select( one| an option)?\.*|choose( one)?\.*|please select\.*|--.*|—+)$/i;
+
+  function dropdownQuestion(el) {
+    const ids = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+    const byIds = ids.map((id) => document.getElementById(id)).filter((n) => n && n !== el)
+      .map((n) => n.innerText.trim()).filter(Boolean).join(" ");
+    if (byIds) return byIds;
+    if (el.labels && el.labels[0]) return el.labels[0].innerText.trim();
+    return el.getAttribute("aria-label") || getQuestionLabel(el) || "";
+  }
+
+  function dropdownIsAnswered(el) {
+    if (el.tagName === "INPUT") {
+      const vc = el.closest('[class*="value-container"], [class*="ValueContainer"]');
+      if (vc && vc.querySelector('[class*="singleValue"], [class*="single-value"]')) return true;
+      return Boolean(el.value && el.value.trim());
+    }
+    return !PLACEHOLDER_RE.test((el.innerText || "").trim());
+  }
+
+  async function driveDropdownWidgets(defaults, savedAnswers) {
+    const triggers = deepQueryAll(DROPDOWN_SELECTOR).filter((el) => isRendered(el) && !el.disabled
+      && el.getAttribute("aria-disabled") !== "true" && !el.closest("#ezmatch-floating-widget"));
+    for (const trigger of triggers) {
+      // A role=combobox wrapper around an input that is itself a combobox: drive the input only.
+      if (trigger.tagName !== "INPUT" && trigger.querySelector('input[role="combobox"], input[aria-autocomplete="list"]')) continue;
+      if (trigger.getAttribute("aria-expanded") === "true" || dropdownIsAnswered(trigger)) continue;
+      const question = dropdownQuestion(trigger);
+      if (!question) continue;
+      if (/location|city|where do you live|address/i.test(question) && !/sponsor|visa|relocat|authori/i.test(question)) continue; // type-ahead, see driveTypeaheads
+      const storedValue = resolveApplicationDefaultValue(question, defaults, savedAnswers);
+      if (!storedValue) continue; // never guess
+      const before = visibleListboxes();
+      fullClick(trigger);
+      const optionEls = await waitForOwnOptions(trigger, before);
+      if (!optionEls.length) { closePopup(trigger); continue; }
+      const labels = optionEls.map((o) => o.innerText.trim());
+      const match = matchOptionForDefault(storedValue, labels);
+      const idx = labels.indexOf(match);
+      if (idx === -1) { closePopup(trigger); continue; }
+      fullClick(optionEls[idx]);
+      markFilled(trigger);
+      recordIntent(trigger, match, "combobox", question);
+      await sleep(50);
+    }
+  }
+
+  // <div role="radiogroup"><div role="radio" aria-checked="false">Yes</div>...
+  async function driveAriaRadioGroups(defaults, savedAnswers) {
+    for (const group of deepQueryAll('[role="radiogroup"]')) {
+      const radios = [...group.querySelectorAll('[role="radio"]')].filter(isRendered);
+      if (radios.length < 2 || radios.some((r) => r.getAttribute("aria-checked") === "true")) continue;
+      const labels = radios.map((r) => (r.innerText || r.getAttribute("aria-label") || "").trim());
+      const question = dropdownQuestion(group) || getGroupQuestionText(group, labels);
+      if (!question) continue;
+      const storedValue = resolveApplicationDefaultValue(question, defaults, savedAnswers);
+      const match = matchOptionForDefault(storedValue, labels);
+      const idx = labels.indexOf(match);
+      if (idx === -1) continue;
+      fullClick(radios[idx]);
+      markFilled(radios[idx]);
+      recordIntent(radios[idx], match, "radio", question);
+    }
+  }
+
+  function isTypeahead(el) {
+    const ac = (el.getAttribute("aria-autocomplete") || "").toLowerCase();
+    return el.getAttribute("role") === "combobox" || ac === "list" || ac === "both"
+      || el.getAttribute("aria-haspopup") === "listbox";
+  }
+
+  // Location fields that only keep a value picked from their suggestion
+  // list (Lever, Ashby, Google Places widgets clear free text on blur).
+  // scanAndFillAllFields writes the location without focusing; for a
+  // type-ahead, this then types the city, waits for the suggestions and
+  // picks the one that matches the stored location.
+  async function driveTypeaheads() {
+    const location = CANDIDATE_PROFILE.location;
+    if (!location) return;
+    const city = location.split(",")[0].trim();
+    for (const [el, intent] of FILL_INTENTS) {
+      if (intent.kind !== "location" || !el.isConnected || !isTypeahead(el)) continue;
+      const before = visibleListboxes();
+      if (!typeLikeUser(el, city)) continue;
+      const optionEls = await waitForOwnOptions(el, before, 2500);
+      const wanted = looseText(location);
+      const scored = optionEls.map((o) => {
+        const t = looseText(o.innerText);
+        const score = t === wanted ? 3 : t.startsWith(wanted) || wanted.startsWith(t) ? 2 : t.startsWith(looseText(city)) ? 1 : 0;
+        return { o, score };
+      }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+      if (scored.length && (scored[0].score >= 2 || scored.length === 1)) {
+        fullClick(scored[0].o);
+        await sleep(50);
+        intent.expected = scored[0].o.innerText.trim();
+      } else {
+        closePopup(el);
+        typeLikeUser(el, location); // no confident suggestion: leave the full text for review
+      }
+    }
+  }
+
+  // Re-reads every recorded fill. Returns [{ label, expected, actual, status }]
+  // where status is "verified", "repaired" (held after retyping) or
+  // "needs_review" (the page did not keep it).
+  let LAST_FILL_REPORT = [];
+  async function verifyFills(settleMs = 400) {
+    await sleep(settleMs);
+    const report = [];
+    const retry = [];
+    for (const [el, intent] of FILL_INTENTS) {
+      if (!el.isConnected) continue;
+      const actual = readWidgetValue(el, intent.kind);
+      if (valueHolds(actual, intent.expected, intent.kind)) {
+        report.push({ label: intent.label, expected: intent.expected, actual, status: "verified" });
+      } else if ((intent.kind === "text" || intent.kind === "location") && isTextEntry(el)) {
+        retry.push([el, intent]);
+      } else {
+        report.push({ label: intent.label, expected: intent.expected, actual, status: "needs_review" });
+      }
+    }
+    for (const [el, intent] of retry) {
+      typeLikeUser(el, intent.expected);
+      if (intent.kind !== "location") el.blur();
+    }
+    if (retry.length) await sleep(settleMs);
+    for (const [el, intent] of retry) {
+      const actual = readWidgetValue(el, intent.kind);
+      report.push({ label: intent.label, expected: intent.expected, actual,
+                    status: valueHolds(actual, intent.expected, intent.kind) ? "repaired" : "needs_review" });
+    }
+    LAST_FILL_REPORT = report;
+    const problems = report.filter((r) => r.status === "needs_review");
+    const el = document.getElementById("ezmatch-verify-status");
+    if (el && report.length) {
+      el.textContent = problems.length
+        ? `${problems.length} field${problems.length === 1 ? "" : "s"} did not keep the value: check ${problems.slice(0, 3).map((p) => `"${p.label.slice(0, 30)}"`).join(", ")}`
+        : `All ${report.length} filled values checked and holding`;
+      el.style.color = problems.length ? "#b45309" : "#059669";
+    }
+    return report;
+  }
+
+  // The whole fill, in the order the steps depend on each other.
+  async function runFullFill() {
+    await fillFromApplicationDefaults();
+    attachResumeFiles();
+    scanAndFillAllFields();
+    await driveTypeaheads();
+    await mapFieldsWithAI();
+    await fillQuestionsWithAI();
+    return verifyFills();
   }
 
   // Radio groups and <select> dropdowns are the same underlying pattern --
@@ -1947,6 +2143,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
           <span id="ezmatch-badge-exp" style="font-weight: 700;">○ Not yet</span>
         </div>
         <div id="ezmatch-summary-count" style="font-size: 10.5px; color: #94a3b8; margin-top: 2px;"></div>
+        <div id="ezmatch-verify-status" style="font-size: 10.5px; font-weight: 600; margin-top: 2px;"></div>
       </div>
 
       <div style="padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: #f8fafc; border-top: 1px solid #e2e8f0;">
@@ -1962,7 +2159,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     document.body.appendChild(container);
 
     document.getElementById("ezmatch-autofill-btn").onclick = function() {
-      scanAndFillAllFields();
+      runFullFill();
     };
     document.getElementById("ezmatch-submit-btn").onclick = function() {
       attemptRealSubmit();
@@ -2036,15 +2233,9 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     if (event.data && event.data.type === "SET_CANDIDATE_PROFILE") {
       if (event.data.apiKey) CANDIDATE_PROFILE.apiKey = event.data.apiKey;
       applyRealProfile(event.data.profile);
-      fillFromApplicationDefaults();
-      attachResumeFiles();
-      scanAndFillAllFields();
-      mapFieldsWithAI().then(fillQuestionsWithAI);
+      runFullFill();
     } else if (event.data && event.data.type === "TRIGGER_AUTO_FILL") {
-      fillFromApplicationDefaults();
-      attachResumeFiles();
-      scanAndFillAllFields();
-      mapFieldsWithAI().then(fillQuestionsWithAI);
+      runFullFill();
     }
   });
 
@@ -2072,12 +2263,8 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         // the intended order/timing), but real enough to fix properly now
         // that it's been noticed.
         (async () => {
-          await fillFromApplicationDefaults();
-          attachResumeFiles();
-          scanAndFillAllFields();
-          await mapFieldsWithAI();
-          await fillQuestionsWithAI();
-          sendResponse && sendResponse({ success: true });
+          const report = await runFullFill();
+          sendResponse && sendResponse({ success: true, fillReport: report });
         })();
         return true; // keep the message channel open for the async sendResponse above
       }
@@ -2424,6 +2611,10 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     scanAndFill: () => scanAndFillAllFields(),
     mapFieldsWithAI: () => mapFieldsWithAI(),
     fillQuestionsWithAI: () => fillQuestionsWithAI(),
+    driveTypeaheads: () => driveTypeaheads(),
+    verifyFills: (settleMs) => verifyFills(settleMs),
+    getFillReport: () => LAST_FILL_REPORT,
+    runFullFill: () => runFullFill(),
     getUnfilledRequiredFields: () => getUnfilledRequiredFields(),
     getAllFormFieldsSnapshot: () => getAllFormFieldsSnapshot(),
   };
