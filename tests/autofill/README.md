@@ -113,3 +113,26 @@ options, and a dropdown with no saved answer, which must stay empty.
 and through the automation engine's API) and checks each widget plus the
 fill report: `verified`, `repaired` (held after being retyped) or
 `needs_review` (blocks auto-submit).
+
+## Multi-step applications
+
+"Fill All Steps" in the extension widget (message `autofillAllSteps`) and
+the automation engine both fill a step, check it, click the form's own
+Next / Continue / "Save and Continue", and repeat. They never click the final
+Submit: in the extension the candidate always does that; in the engine only
+auto mode may, after every check has passed. The walk stops on a value that
+did not hold, a required field with no saved answer, the site's own
+validation errors, or a click that changed nothing. When Next loads a new
+page, the extension keeps a short-lived marker in `chrome.storage.local`
+(`ezmatch_step_run_v1`, same site, 60 seconds), so the content script on the
+next page carries on.
+
+`test_steps.py` covers two wizards: `widgets/wizard_spa.html` (Workday-style,
+one page, steps re-rendered in place, an "Add" button that is not
+navigation, `?variant=salary` and `?variant=nosponsor` for the two stop
+cases) and `widgets/wizard_pages/` (three pages joined by real form
+submissions). Both run in the extension and in the engine.
+
+Repeated "Work Experience N" blocks follow the profile's order; a field that
+asks for the *current* company or title uses the job whose end date is
+"Present".

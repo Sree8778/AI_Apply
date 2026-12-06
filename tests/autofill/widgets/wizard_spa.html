@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Careers - Apply (Workday-style wizard)</title>
+<!--
+  A single-page, multi-step application in the style of Workday: a "Step N
+  of 4" progress line, each step re-rendered in place, Back / "Save and
+  Continue" navigation, an "Add" button inside a step, and the site's own
+  validation (an error banner, no step change) when a required answer is
+  missing. The last step only has "Submit".
+  ?variant=salary   step 2 has a required "Desired salary" (no profile value)
+  ?variant=nosponsor  the profile has no saved sponsorship answer, so the
+                      site's own validation must stop the run on step 3
+-->
+<style>
+  body { font-family: sans-serif; max-width: 720px; margin: 2rem auto; }
+  .field { margin: 1rem 0; } label, .q { display: block; font-weight: 600; margin-bottom: .3rem; }
+  [role=listbox] { border: 1px solid #999; list-style: none; padding: 0; background: #fff; }
+  [role=option] { padding: 4px 8px; cursor: pointer; }
+  nav { margin-top: 2rem; display: flex; gap: 1rem; }
+  [role=alert] { color: #b00; border: 1px solid #b00; padding: .5rem; }
+</style>
+</head>
+<body>
+<header><span id="progress"></span> <ol id="steps"></ol></header>
+<div id="errors"></div>
+<main id="step"></main>
+<nav>
+  <button type="button" id="back">Back</button>
+  <button type="button" id="next" data-automation-id="bottom-navigation-next-button">Save and Continue</button>
+</nav>
+<script>
+(() => {
+  const variant = new URLSearchParams(location.search).get("variant") || "";
+  const STEPS = ["My Information", "My Experience", "Application Questions", "Review"];
+  const data = window.__wizardData = {};
+  window.__submitted = false;
+  let current = 0;
+
+  const text = (id, label, required) =>
+    `<div class="field"><label for="${id}">${label}${required ? " *" : ""}</label><input id="${id}" name="${id}" ${required ? "required aria-required=true" : ""}></div>`;
+  const dropdown = (id, question, options, required) =>
+    `<div class="field"><span class="q" id="${id}-label">${question}${required ? " *" : ""}</span>
+      <button type="button" id="${id}" data-required="${required ? 1 : 0}" aria-haspopup="listbox" aria-labelledby="${id}-label"
+              data-options="${options.join("|")}">Select One</button></div>`;
+
+  const RENDER = [
+    () => text("first_name", "First Name", true) + text("last_name", "Last Name", true)
+      + text("email", "Email Address", true) + text("phone", "Phone Number", true)
+      + dropdown("source", "How Did You Hear About Us?", ["LinkedIn", "Referral", "Job board"], false),
+    () => '<h3>Work Experience 1</h3>' + text("job_title", "Job Title", true) + text("company", "Company", true)
+      + '<button type="button" id="add-exp">Add</button>'
+      + '<h3>Education 1</h3>' + text("school", "School or University", false)
+      + (variant === "salary" ? text("salary", "Desired salary", true) : ""),
+    () => dropdown("sponsor", "Will you now or in the future require sponsorship for employment visa status?", ["Yes", "No"], true)
+      + dropdown("authorized", "Are you legally authorized to work in the country in which this job is located?", ["Yes", "No"], true),
+    () => "<h3>Review your application</h3><pre id='summary'></pre>",
+  ];
+
+  function wireDropdowns() {
+    document.querySelectorAll("#step button[aria-haspopup=listbox]").forEach((button) => {
+      let list = null;
+      const close = () => { if (list) list.remove(); list = null; };
+      button.addEventListener("click", () => {
+        if (list) return close();
+        setTimeout(() => {
+          list = document.createElement("ul");
+          list.setAttribute("role", "listbox");
+          list.innerHTML = button.dataset.options.split("|").map((o) => `<li role="option">${o}</li>`).join("");
+          list.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => { button.textContent = li.textContent; close(); }));
+          document.body.appendChild(list);
+        }, 150);
+      });
+      button.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    });
+  }
+
+  function render() {
+    document.getElementById("progress").textContent = `Step ${current + 1} of ${STEPS.length}`;
+    document.getElementById("steps").innerHTML = STEPS.map((s, i) => `<li ${i === current ? 'aria-current="step"' : ""}>${s}</li>`).join("");
+    document.getElementById("errors").innerHTML = "";
+    document.getElementById("step").innerHTML = `<h2>${STEPS[current]}</h2>` + RENDER[current]();
+    const next = document.getElementById("next");
+    if (current === STEPS.length - 1) {
+      next.textContent = "Submit";
+      next.removeAttribute("data-automation-id");
+      document.getElementById("summary").textContent = JSON.stringify(data, null, 1);
+    } else {
+      next.textContent = "Save and Continue";
+    }
+    document.getElementById("back").hidden = current === 0;
+    wireDropdowns();
+    const add = document.getElementById("add-exp");
+    if (add) add.addEventListener("click", () => { window.__addClicked = true; });
+  }
+
+  function collect() {
+    const missing = [];
+    document.querySelectorAll("#step input").forEach((i) => {
+      data[i.id] = i.value;
+      if (i.required && !i.value.trim()) missing.push(i.id);
+    });
+    document.querySelectorAll("#step button[aria-haspopup=listbox]").forEach((b) => {
+      const v = b.textContent.trim();
+      data[b.id] = v === "Select One" ? "" : v;
+      if (b.dataset.required === "1" && !data[b.id]) missing.push(b.id);
+    });
+    return missing;
+  }
+
+  document.getElementById("next").addEventListener("click", () => {
+    if (current === STEPS.length - 1) { window.__submitted = true; return; }
+    const missing = collect();
+    if (missing.length) {
+      document.getElementById("errors").innerHTML =
+        `<div role="alert">Errors Found: ${missing.length} required field(s) need an answer: ${missing.join(", ")}</div>`;
+      return;
+    }
+    setTimeout(() => { current++; render(); }, 300); // the "save" round trip
+  });
+  document.getElementById("back").addEventListener("click", () => { current = Math.max(0, current - 1); render(); });
+  render();
+})();
+</script>
+</body>
+</html>

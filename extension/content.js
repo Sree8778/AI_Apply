@@ -476,6 +476,13 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   // A start date for THIS job (when the candidate could join), not a past one.
   const FUTURE_START_RE = /desired|earliest|expect|salary|notice|(can|could) you (start|join)/;
 
+  // The ongoing job: an end date of "Present"/"Current"/"Now", else the first listed.
+  const CURRENT_JOB_RE = /\b(current|present|most recent)\b/;
+  function currentJobIndex() {
+    const i = (CANDIDATE_PROFILE.experience || []).findIndex((e) => /present|current|now/i.test(e.endDate || ""));
+    return i === -1 ? 0 : i;
+  }
+
   function formHasPasswordField(el) {
     const scope = el.form || document;
     return !!scope.querySelector('input[type="password"]');
@@ -1131,6 +1138,158 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     return verifyFills();
   }
 
+  // ---------------------------------------------------------------------
+  // Multi-step applications (Workday, iCIMS, SmartRecruiters, ...)
+  // ---------------------------------------------------------------------
+  // advanceSteps() fills the current step, verifies it, and clicks only a
+  // Next-type button ("Next", "Continue", "Save and Continue"), repeating
+  // until something needs the candidate. It NEVER clicks the final submit:
+  // it stops on the step that has one and says so. It also stops when a
+  // value did not hold, a required field is still empty, the site shows
+  // validation errors, the step does not change, or after maxSteps.
+  // Steps that load a new page continue through a short-lived marker in
+  // the extension's own storage (never the site's, which its scripts read).
+
+  const NEXT_RE = /^(next|continue|save (and|&) continue|save (and|&) next|next step|proceed|continue to\b)/i;
+  const FINAL_RE = /\b(submit|send (my )?application|apply now|finish|complete (my )?application)\b/i;
+  const NOT_NAV_RE = /\b(back|previous|prev|cancel|save (as )?draft|save for later|sign ?out|log ?out|upload|add|remove|delete)\b/i;
+  const STEP_RESUME_KEY = "ezmatch_step_run_v1";
+
+  function buttonText(el) {
+    return (el.innerText || el.value || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+  }
+
+  function stepButtons() {
+    const next = [], final = [];
+    const all = deepQueryAll('button, input[type="submit"], input[type="button"], a[role="button"], [role="button"]');
+    for (const el of all) {
+      if (!isRendered(el) || el.disabled || el.getAttribute("aria-disabled") === "true") continue;
+      if (el.closest("#ezmatch-floating-widget")) continue;
+      const text = buttonText(el);
+      const auto = el.getAttribute("data-automation-id") || "";
+      if (!text || text.length > 40) continue;
+      if (FINAL_RE.test(text) || /submit/i.test(auto)) final.push(el);
+      else if (NOT_NAV_RE.test(text)) continue;
+      else if (NEXT_RE.test(text) || /next-?button|continue-?button/i.test(auto)) next.push(el);
+    }
+    return { next, final };
+  }
+
+  function stepInfo() {
+    const m = (document.body.innerText || "").match(/\bstep\s+(\d+)\s*(?:of|\/)\s*(\d+)\b/i);
+    const current = deepQueryAll('[aria-current="step"]').filter(isRendered)[0];
+    const heading = deepQueryAll("h1, h2, h3, legend").filter(isRendered)
+      .map((h) => h.innerText.trim()).find((t) => t && t.length < 80) || "";
+    return {
+      index: m ? Number(m[1]) : null,
+      total: m ? Number(m[2]) : null,
+      title: (current ? current.innerText.trim() : heading).slice(0, 80),
+    };
+  }
+
+  // Changes when the form moves to another step (SPA or page load).
+  function stepFingerprint() {
+    const fields = deepQueryAll("input, textarea, select").filter(isRendered)
+      .map((el) => el.name || el.id || getFieldTextKey(el).slice(0, 40));
+    const s = stepInfo();
+    return JSON.stringify([s.index, s.title, location.pathname + location.hash, fields.slice(0, 40)]);
+  }
+
+  function visibleErrors() {
+    const sel = '[role="alert"], [aria-invalid="true"], [data-automation-id*="error" i], [class*="error" i]:not(input):not(select):not(textarea)';
+    const texts = deepQueryAll(sel).filter(isRendered).map((e) =>
+      e.getAttribute("aria-invalid") === "true" && /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName)
+        ? `${getQuestionLabel(e) || e.name || "a field"} is marked invalid`
+        : (e.innerText || "").replace(/\s+/g, " ").trim());
+    return [...new Set(texts.filter((t) => t && t.length < 200))].slice(0, 6);
+  }
+
+  async function goToNextStep(timeoutMs = 10000) {
+    const { next, final } = stepButtons();
+    if (!next.length) return { status: final.length ? "final_step" : "no_next_button" };
+    const btn = next[next.length - 1]; // the form's own, usually last, Next
+    const label = buttonText(btn);
+    const before = stepFingerprint();
+    const errorsBefore = new Set(visibleErrors());
+    let leaving = false;
+    window.addEventListener("pagehide", () => { leaving = true; }, { once: true });
+    btn.click();
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      await sleep(250);
+      if (leaving) return { status: "navigating", button: label };
+      if (stepFingerprint() !== before) {
+        await sleep(500); // let the new step finish rendering
+        return { status: "advanced", button: label, step: stepInfo() };
+      }
+      const errors = visibleErrors().filter((e) => !errorsBefore.has(e));
+      if (errors.length && Date.now() - start > 750) return { status: "errors", button: label, errors };
+    }
+    return { status: "unchanged", button: label };
+  }
+
+  const STEP_MESSAGES = {
+    ready_to_submit: () => "Last step reached: review the application and click Submit yourself.",
+    needs_review: (r) => `Stopped: ${r.fields.length} field(s) did not keep their value (${r.fields.slice(0, 2).join(", ")}).`,
+    needs_input: (r) => `Stopped: answer ${r.fields.slice(0, 2).map((f) => `"${f.slice(0, 40)}"`).join(", ")}${r.fields.length > 2 ? ` and ${r.fields.length - 2} more` : ""}, then run again.`,
+    errors: (r) => `Stopped: the site reported ${r.errors.slice(0, 2).join("; ")}.`,
+    unchanged: (r) => `Stopped: clicking "${r.button}" did not move to another step.`,
+    no_next_button: () => "Stopped: no Next or Continue button found on this step.",
+    final_step: () => "Last step reached: review the application and click Submit yourself.",
+    step_limit: () => "Stopped after the maximum number of steps.",
+  };
+
+  function showStepStatus(result) {
+    const el = document.getElementById("ezmatch-verify-status");
+    const msg = (STEP_MESSAGES[result.status] || (() => result.status))(result);
+    if (el) {
+      el.textContent = `${result.stepsAdvanced ? `${result.stepsAdvanced} step(s) completed. ` : ""}${msg}`;
+      el.style.color = result.status === "ready_to_submit" || result.status === "final_step" ? "#059669" : "#b45309";
+    }
+    return msg;
+  }
+
+  async function advanceSteps(maxSteps = 12, alreadyAdvanced = 0) {
+    let advanced = alreadyAdvanced;
+    const finish = async (status, extra = {}) => {
+      await storageSet(STEP_RESUME_KEY, null);
+      const result = { status, stepsAdvanced: advanced, step: stepInfo(), ...extra };
+      result.message = showStepStatus(result);
+      return result;
+    };
+    for (let i = 0; i < maxSteps; i++) {
+      const report = await runFullFill();
+      const notKept = report.filter((r) => r.status === "needs_review");
+      if (notKept.length) return finish("needs_review", { fields: notKept.map((r) => r.label) });
+      const missing = getUnfilledRequiredFields();
+      if (missing.length) return finish("needs_input", { fields: missing.map((f) => f.label || "") });
+      const { next, final } = stepButtons();
+      if (!next.length) return finish(final.length ? "ready_to_submit" : "no_next_button");
+      // Survives a full page load: the next page's content script resumes.
+      await storageSet(STEP_RESUME_KEY, { origin: location.origin, until: Date.now() + 60000,
+                                          remaining: maxSteps - i - 1, advanced: advanced + 1 });
+      const r = await goToNextStep();
+      if (r.status === "navigating") return { status: "navigating", stepsAdvanced: advanced + 1 };
+      if (r.status !== "advanced") return finish(r.status, r);
+      advanced++;
+    }
+    return finish("step_limit");
+  }
+
+  // A multi-step run that clicked Next on a page-loading form continues here.
+  async function resumeStepRunIfAny() {
+    const marker = await storageGet(STEP_RESUME_KEY);
+    if (!marker || marker.origin !== location.origin || marker.until < Date.now()) return;
+    if (deepQueryAll("input, textarea, select").filter(isRendered).length < 1) return; // not the form's frame
+    await storageSet(STEP_RESUME_KEY, null);
+    const [profile, apiKey] = await Promise.all([storageGet("userProfile"), storageGet("apiKey")]);
+    if (!profile) return;
+    if (apiKey) CANDIDATE_PROFILE.apiKey = apiKey;
+    applyRealProfile(profile);
+    await sleep(800); // first render of the new step
+    if (marker.remaining > 0) return advanceSteps(marker.remaining, marker.advanced || 0);
+  }
+
   // Radio groups and <select> dropdowns are the same underlying pattern --
   // "pick exactly one of a small, known set of options" -- so they're
   // collected and answered together. Checkboxes are deliberately NOT
@@ -1224,8 +1383,8 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     github: () => CANDIDATE_PROFILE.github,
     website: () => CANDIDATE_PROFILE.website || CANDIDATE_PROFILE.github,
     location: () => CANDIDATE_PROFILE.location,
-    current_company: () => (CANDIDATE_PROFILE.experience[0] || {}).company,
-    current_title: () => (CANDIDATE_PROFILE.experience[0] || {}).title,
+    current_company: () => (CANDIDATE_PROFILE.experience[currentJobIndex()] || {}).company,
+    current_title: () => (CANDIDATE_PROFILE.experience[currentJobIndex()] || {}).title,
     school: () => (CANDIDATE_PROFILE.education[0] || {}).school,
     degree: () => (CANDIDATE_PROFILE.education[0] || {}).degree,
     summary: () => CANDIDATE_PROFILE.summary,
@@ -1871,7 +2030,11 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         !textKey.includes("restrict")
       ) {
         if (!el.value) {
-          currentExpIdx = Math.min(currentExpIdx + 1, CANDIDATE_PROFILE.experience.length - 1);
+          // "Current company" is the ongoing job, wherever it sits in the
+          // profile; repeated "Work Experience N" blocks follow profile order.
+          currentExpIdx = CURRENT_JOB_RE.test(textKey)
+            ? currentJobIndex()
+            : Math.min(currentExpIdx + 1, CANDIDATE_PROFILE.experience.length - 1);
           const exp = CANDIDATE_PROFILE.experience[Math.max(currentExpIdx, 0)];
           if (exp) {
             setElementValue(el, exp.company);
@@ -1888,7 +2051,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       // candidate's job title). Same question-shaped-text guard as the
       // Company/School/Degree matchers above.
       else if ((textKey.includes("job title") || textKey.includes("role") || (textKey.includes("title") && !textKey.includes("prefix"))) && !textKey.includes("?")) {
-        const exp = CANDIDATE_PROFILE.experience[Math.max(currentExpIdx, 0)];
+        const exp = CANDIDATE_PROFILE.experience[CURRENT_JOB_RE.test(textKey) ? currentJobIndex() : Math.max(currentExpIdx, 0)];
         if (!el.value && exp) {
           setElementValue(el, exp.title);
           filledStatus.experience = true;
@@ -2150,6 +2313,9 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         <button id="ezmatch-autofill-btn" style="width: 100%; padding: 10px; font-size: 12px; font-weight: 700; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff; border: none; border-radius: 7px; cursor: pointer; box-shadow: 0 2px 4px rgba(16, 185, 129, 0.25);">
           ⚡ Auto-Fill This Page Now
         </button>
+        <button id="ezmatch-steps-btn" title="Fills this step, then clicks Next/Continue and fills the following steps. Stops before the final Submit." style="width: 100%; padding: 9px; font-size: 12px; font-weight: 700; background: #ffffff; color: #047857; border: 1px solid #6ee7b7; border-radius: 7px; cursor: pointer;">
+          ⏭ Fill All Steps (stops before Submit)
+        </button>
         <button id="ezmatch-submit-btn" style="width: 100%; padding: 10px; font-size: 12px; font-weight: 700; background: #ffffff; color: #334155; border: 1px solid #cbd5e1; border-radius: 7px; cursor: pointer;">
           🚀 Submit Application
         </button>
@@ -2158,9 +2324,22 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
 
     document.body.appendChild(container);
 
-    document.getElementById("ezmatch-autofill-btn").onclick = function() {
-      runFullFill();
+    // The panel's own buttons: load the synced profile first if this page
+    // has not been sent one by the popup yet.
+    const withProfile = (fn) => async function() {
+      if (!CANDIDATE_PROFILE.rawProfile) {
+        const [profile, apiKey] = await Promise.all([storageGet("userProfile"), storageGet("apiKey")]);
+        if (!profile) {
+          alert("Open the EzMatch dashboard once so your profile syncs to the extension, then try again.");
+          return;
+        }
+        if (apiKey) CANDIDATE_PROFILE.apiKey = apiKey;
+        applyRealProfile(profile);
+      }
+      return fn();
     };
+    document.getElementById("ezmatch-autofill-btn").onclick = withProfile(() => runFullFill());
+    document.getElementById("ezmatch-steps-btn").onclick = withProfile(() => advanceSteps());
     document.getElementById("ezmatch-submit-btn").onclick = function() {
       attemptRealSubmit();
     };
@@ -2267,6 +2446,12 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
           sendResponse && sendResponse({ success: true, fillReport: report });
         })();
         return true; // keep the message channel open for the async sendResponse above
+      }
+      if (message && message.action === "autofillAllSteps") {
+        if (message.apiKey) CANDIDATE_PROFILE.apiKey = message.apiKey;
+        applyRealProfile(message.profile);
+        advanceSteps(message.maxSteps || 12).then((result) => sendResponse && sendResponse({ success: true, ...result }));
+        return true;
       }
       return true;
     });
@@ -2615,6 +2800,13 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     verifyFills: (settleMs) => verifyFills(settleMs),
     getFillReport: () => LAST_FILL_REPORT,
     runFullFill: () => runFullFill(),
+    advanceSteps: (maxSteps) => advanceSteps(maxSteps),
+    goToNextStep: (timeoutMs) => goToNextStep(timeoutMs),
+    getStepState: () => {
+      const { next, final } = stepButtons();
+      return { ...stepInfo(), hasNext: next.length > 0, hasFinal: final.length > 0,
+               nextLabel: next.length ? buttonText(next[next.length - 1]) : null };
+    },
     getUnfilledRequiredFields: () => getUnfilledRequiredFields(),
     getAllFormFieldsSnapshot: () => getAllFormFieldsSnapshot(),
   };
@@ -2623,6 +2815,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
   setTimeout(() => {
     createEzMatchFloatingWidget();
     scanAndFillAllFields();
+    resumeStepRunIfAny();
   }, 500);
 
   setInterval(scanAndFillAllFields, 2000);

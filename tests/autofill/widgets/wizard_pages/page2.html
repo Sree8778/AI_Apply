@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Apply - Experience (2 of 3)</title></head>
+<body style="font-family:sans-serif;max-width:640px;margin:2rem auto">
+<p>Step 2 of 3</p><h2>Experience</h2>
+<form action="page3.html" method="get">
+  <p><label for="company">Current company</label><input id="company" name="company" required></p>
+  <p><label for="title">Current job title</label><input id="title" name="title" required></p>
+  <input type="hidden" name="from_page1" id="carry">
+  <button type="button" onclick="history.back()">Back</button>
+  <button type="submit">Continue</button>
+</form>
+<script>document.getElementById("carry").value = location.search.slice(1);</script>
+</body></html>

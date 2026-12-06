@@ -403,8 +403,12 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 target = _form_frame(page)
                 if target is not page.main_frame:
                     log(f"Application form is inside an embedded frame: {target.url[:80]}")
-                with open(_CONTENT_JS_PATH, "r", encoding="utf-8") as f:
-                    target.evaluate(f.read())
+                # Once per document: on a single-page wizard the injected
+                # instance survives each step, and a second copy would fill
+                # every field twice.
+                if not target.evaluate("() => Boolean(window.__ezmatchAutoFill)"):
+                    with open(_CONTENT_JS_PATH, "r", encoding="utf-8") as f:
+                        target.evaluate(f.read())
                 target.evaluate("(key) => window.__ezmatchAutoFill.setApiKey(key)", api_key or "")
                 target.evaluate("(profile) => window.__ezmatchAutoFill.applyProfile(profile)", resume_data)
                 # Fills radio/select questions the candidate has already
@@ -487,96 +491,147 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
             else:
                 log(f"Stopped after {MAX_GATE_STEPS} login/account steps without reaching a real application form.")
 
-            # Resume file upload: browsers never allow scripts (extension or
-            # page-injected) to set an <input type="file">'s files directly --
-            # only Playwright's CDP-backed set_input_files can. This is why
-            # content.js never attempts file inputs itself.
-            form_frame = _form_frame(page)
-            file_inputs_all = [el for el in form_frame.query_selector_all('input[type="file"]') if el.is_visible()]
-            # Confirmed real on Ashby: a second, separate file input exists
-            # purely as a "smart-fill this application from your resume"
-            # convenience helper (its own upload-and-parse pipeline, unrelated
-            # to the actual application's resume field) -- both were
-            # "visible" per Playwright's own check (a 1x1px visually-hidden
-            # element still counts). Uploading to it too is redundant with
-            # our own field-filling and can kick off a second, unrelated
-            # upload attempt for no benefit -- skip anything that self-
-            # identifies as such a helper, and when more than one candidate
-            # remains, prefer the one marked required -- the real submission
-            # field almost always is. (This was NOT, on its own, the cause
-            # of the "failed to upload" toast seen during testing -- see the
-            # comment below at the temp-file cleanup for the actual cause.)
-            def _is_autofill_helper(el):
-                try:
-                    return bool(el.evaluate("el => !!el.closest('[class*=\"autofill\"]')"))
-                except Exception:
-                    return False
-            file_inputs = [el for el in file_inputs_all if not _is_autofill_helper(el)]
-            if not file_inputs:
-                file_inputs = file_inputs_all
-            if len(file_inputs) > 1:
-                required_inputs = [el for el in file_inputs if el.get_attribute("required") is not None]
-                if required_inputs:
-                    file_inputs = required_inputs
-            if file_inputs:
-                pdf_bytes = _resolve_resume_pdf_bytes(p, resume_data, resume_pdf_base64, log=log)
-                candidate_name = (resume_data.get("personal", {}) or {}).get("name", "Candidate")
-                resume_ext = _sniff_resume_extension(pdf_bytes)
-                temp_pdf_path = os.path.join(tempfile.gettempdir(), f"{candidate_name.replace(' ', '_')}_Resume_{os.getpid()}{resume_ext}")
-                try:
-                    with open(temp_pdf_path, "wb") as f:
-                        f.write(pdf_bytes)
-                    for el in file_inputs:
-                        try:
-                            el.set_input_files(temp_pdf_path)
-                            log("Attached resume file.")
-                        except Exception as file_err:
-                            log(f"Notice attaching resume file: {file_err}")
-                    # Confirmed real, reproducible bug (bisected via a
-                    # standalone repro script, see scratchpad/overnight/
-                    # SESSION_LOG.md): deleting temp_pdf_path immediately
-                    # after set_input_files() returns causes Ashby's resume
-                    # upload to fail with net::ERR_ALPN_NEGOTIATION_FAILED on
-                    # its S3 PUT -- a TLS-handshake-level failure, not a
-                    # "file not found". The exact browser-internal mechanism
-                    # isn't fully pinned down (network capture ruled out a
-                    # slow/incomplete upload -- the failing S3 request never
-                    # even completes its handshake), but it reproduces
-                    # deterministically when the temp file is deleted right
-                    # away and reproduces zero times across repeated runs
-                    # once real wall-clock time is given first. Note this
-                    # must be an unconditional sleep, not
-                    # wait_for_load_state("networkidle") -- that can return
-                    # near-instantly if the network already looks idle at
-                    # the moment it's called (confirmed: that version still
-                    # reproduced the failure), which doesn't reliably buy
-                    # any actual delay.
-                    if file_inputs:
-                        page.wait_for_timeout(6000)
-                finally:
+            # Multi-step applications (Workday, iCIMS, SuccessFactors, plain
+            # multi-page forms): fill a step, check it held, click the form's
+            # own Next/Continue, and repeat. content.js decides which button
+            # is Next and which is the final Submit -- this loop never clicks
+            # the final one (only the auto-mode block below may). It stops on
+            # anything the candidate has to look at: a value that did not
+            # hold, a required field it cannot answer, or the site's own
+            # validation errors.
+            MAX_FORM_STEPS = 10
+            steps_advanced = 0
+            step_stop = None  # why the walk ended before a final step, if it did
+            fill_report = []
+            for form_step in range(MAX_FORM_STEPS):
+                if form_step > 0:
+                    inject_and_fill()
+                # Resume file upload: browsers never allow scripts (extension or
+                # page-injected) to set an <input type="file">'s files directly --
+                # only Playwright's CDP-backed set_input_files can. This is why
+                # content.js never attempts file inputs itself.
+                form_frame = _form_frame(page)
+                file_inputs_all = [el for el in form_frame.query_selector_all('input[type="file"]') if el.is_visible()]
+                # Confirmed real on Ashby: a second, separate file input exists
+                # purely as a "smart-fill this application from your resume"
+                # convenience helper (its own upload-and-parse pipeline, unrelated
+                # to the actual application's resume field) -- both were
+                # "visible" per Playwright's own check (a 1x1px visually-hidden
+                # element still counts). Uploading to it too is redundant with
+                # our own field-filling and can kick off a second, unrelated
+                # upload attempt for no benefit -- skip anything that self-
+                # identifies as such a helper, and when more than one candidate
+                # remains, prefer the one marked required -- the real submission
+                # field almost always is. (This was NOT, on its own, the cause
+                # of the "failed to upload" toast seen during testing -- see the
+                # comment below at the temp-file cleanup for the actual cause.)
+                def _is_autofill_helper(el):
                     try:
-                        os.remove(temp_pdf_path)
+                        return bool(el.evaluate("el => !!el.closest('[class*=\"autofill\"]')"))
+                    except Exception:
+                        return False
+                file_inputs = [el for el in file_inputs_all if not _is_autofill_helper(el)]
+                if not file_inputs:
+                    file_inputs = file_inputs_all
+                if len(file_inputs) > 1:
+                    required_inputs = [el for el in file_inputs if el.get_attribute("required") is not None]
+                    if required_inputs:
+                        file_inputs = required_inputs
+                if file_inputs:
+                    pdf_bytes = _resolve_resume_pdf_bytes(p, resume_data, resume_pdf_base64, log=log)
+                    candidate_name = (resume_data.get("personal", {}) or {}).get("name", "Candidate")
+                    resume_ext = _sniff_resume_extension(pdf_bytes)
+                    temp_pdf_path = os.path.join(tempfile.gettempdir(), f"{candidate_name.replace(' ', '_')}_Resume_{os.getpid()}{resume_ext}")
+                    try:
+                        with open(temp_pdf_path, "wb") as f:
+                            f.write(pdf_bytes)
+                        for el in file_inputs:
+                            try:
+                                el.set_input_files(temp_pdf_path)
+                                log("Attached resume file.")
+                            except Exception as file_err:
+                                log(f"Notice attaching resume file: {file_err}")
+                        # Confirmed real, reproducible bug (bisected via a
+                        # standalone repro script, see scratchpad/overnight/
+                        # SESSION_LOG.md): deleting temp_pdf_path immediately
+                        # after set_input_files() returns causes Ashby's resume
+                        # upload to fail with net::ERR_ALPN_NEGOTIATION_FAILED on
+                        # its S3 PUT -- a TLS-handshake-level failure, not a
+                        # "file not found". The exact browser-internal mechanism
+                        # isn't fully pinned down (network capture ruled out a
+                        # slow/incomplete upload -- the failing S3 request never
+                        # even completes its handshake), but it reproduces
+                        # deterministically when the temp file is deleted right
+                        # away and reproduces zero times across repeated runs
+                        # once real wall-clock time is given first. Note this
+                        # must be an unconditional sleep, not
+                        # wait_for_load_state("networkidle") -- that can return
+                        # near-instantly if the network already looks idle at
+                        # the moment it's called (confirmed: that version still
+                        # reproduced the failure), which doesn't reliably buy
+                        # any actual delay.
+                        if file_inputs:
+                            page.wait_for_timeout(6000)
+                    finally:
+                        try:
+                            os.remove(temp_pdf_path)
+                        except Exception:
+                            pass
+
+                # Batched AI answering for open-ended + radio/select questions --
+                # same identity/consent-question safety guards as the extension.
+                form_frame.evaluate("() => window.__ezmatchAutoFill.mapFieldsWithAI()")
+                form_frame.evaluate("() => window.__ezmatchAutoFill.fillQuestionsWithAI()")
+                page.wait_for_timeout(1000)
+
+                # Re-read every value the fill set: frameworks can quietly undo a
+                # write (masked inputs, type-aheads, controlled components).
+                step_report = form_frame.evaluate("() => window.__ezmatchAutoFill.verifyFills()") or []
+                fill_report.extend(step_report)
+                not_kept = [r for r in fill_report if r.get("status") == "needs_review"]
+                repaired = [r for r in step_report if r.get("status") == "repaired"]
+                if repaired:
+                    log(f"Re-typed {len(repaired)} field(s) the page had reset: {', '.join(r['label'][:40] for r in repaired[:5])}")
+                if not_kept:
+                    log(f"{len(not_kept)} field(s) did not keep their value: {', '.join(r['label'][:40] for r in not_kept[:5])}")
+
+                unfilled_required = form_frame.evaluate("() => window.__ezmatchAutoFill.getUnfilledRequiredFields()") or []
+                filled_fields = form_frame.evaluate("() => window.__ezmatchAutoFill.getAllFormFieldsSnapshot()") or []
+
+                if not_kept or unfilled_required:
+                    break  # reported below; the candidate answers these first
+                state = form_frame.evaluate("() => window.__ezmatchAutoFill.getStepState()") or {}
+                if not state.get("hasNext"):
+                    break  # single-page form, or the last step (Submit only)
+                if form_step == MAX_FORM_STEPS - 1:
+                    step_stop = "step_limit"
+                    log(f"Stopped after {MAX_FORM_STEPS} steps without reaching the last one.")
+                    break
+                log(f"Step done{(' (' + state['title'] + ')') if state.get('title') else ''}; clicking '{state.get('nextLabel')}'...")
+                try:
+                    nav = form_frame.evaluate("() => window.__ezmatchAutoFill.goToNextStep()") or {}
+                except Exception as nav_err:
+                    # The click loaded a new page, which destroys the
+                    # document this call was running in.
+                    if "context was destroyed" not in str(nav_err) and "navigat" not in str(nav_err).lower():
+                        raise
+                    nav = {"status": "navigating"}
+                status = nav.get("status")
+                if status == "navigating":
+                    try:
+                        page.wait_for_load_state("domcontentloaded", timeout=20000)
+                        page.wait_for_load_state("networkidle", timeout=10000)
                     except Exception:
                         pass
-
-            # Batched AI answering for open-ended + radio/select questions --
-            # same identity/consent-question safety guards as the extension.
-            form_frame.evaluate("() => window.__ezmatchAutoFill.mapFieldsWithAI()")
-            form_frame.evaluate("() => window.__ezmatchAutoFill.fillQuestionsWithAI()")
-            page.wait_for_timeout(1000)
-
-            # Re-read every value the fill set: frameworks can quietly undo a
-            # write (masked inputs, type-aheads, controlled components).
-            fill_report = form_frame.evaluate("() => window.__ezmatchAutoFill.verifyFills()") or []
-            not_kept = [r for r in fill_report if r.get("status") == "needs_review"]
-            repaired = [r for r in fill_report if r.get("status") == "repaired"]
-            if repaired:
-                log(f"Re-typed {len(repaired)} field(s) the page had reset: {', '.join(r['label'][:40] for r in repaired[:5])}")
-            if not_kept:
-                log(f"{len(not_kept)} field(s) did not keep their value: {', '.join(r['label'][:40] for r in not_kept[:5])}")
-
-            unfilled_required = form_frame.evaluate("() => window.__ezmatchAutoFill.getUnfilledRequiredFields()") or []
-            filled_fields = form_frame.evaluate("() => window.__ezmatchAutoFill.getAllFormFieldsSnapshot()") or []
+                    page.wait_for_timeout(1000)
+                elif status != "advanced":
+                    step_stop = status
+                    detail = "; ".join(nav.get("errors") or [])
+                    log(f"Stopped moving through the form: {status}{(' -- ' + detail) if detail else ''}")
+                    break
+                steps_advanced += 1
+            if steps_advanced:
+                log(f"Completed {steps_advanced} step(s) of a multi-step application.")
 
             # Detect ATS platform name
             ats_name = "Custom Portal"
@@ -610,7 +665,10 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
             # required fields still empty just because the mode says 'auto'.
             auto_submit_blocked = False
             if mode == 'auto':
-                if not_kept:
+                if step_stop:
+                    auto_submit_blocked = True
+                    log(f"Auto-submit blocked: the form's last step was not reached ({step_stop}).")
+                elif not_kept:
                     auto_submit_blocked = True
                     log("Auto-submit blocked: some filled values did not hold on the page; review them first.")
                 elif unfilled_required:
@@ -663,6 +721,8 @@ def submit_application_headless(api_key, resume_data, job_url, mode='hybrid', he
                 "unfilled_required_fields": unfilled_required,
                 "filled_fields": filled_fields,
                 "fill_report": fill_report,
+                "steps_advanced": steps_advanced,
+                "step_stop": step_stop,
                 "auto_submit_blocked": auto_submit_blocked,
                 "logs": result_log,
             }
