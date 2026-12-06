@@ -1,0 +1,22 @@
+{
+  "_about": "Common wordings of each field, written by hand. Always part of the training set, never of the evaluation set.",
+  "first_name": ["First name", "Given name", "Given name(s)", "Forename", "First", "Legal first name", "Prénom", "Vorname", "Nombre"],
+  "last_name": ["Last name", "Surname", "Family name", "Last", "Legal last name", "Nachname", "Apellido", "Nom de famille"],
+  "full_name": ["Full name", "Name", "Your name", "Full legal name", "Applicant name", "Candidate name", "Your full name"],
+  "email": ["Email", "E-mail address", "Email address", "Your email", "Contact email", "Work email", "Mail", "Best way to reach you by email"],
+  "phone": ["Phone", "Mobile", "Mobile number", "Cell phone", "Telephone", "Phone number", "Contact number", "Mobile phone number", "Tel", "WhatsApp number"],
+  "linkedin": ["LinkedIn", "LinkedIn profile", "LinkedIn URL", "Linkedin profile URL", "Your LinkedIn"],
+  "github": ["GitHub", "GitHub profile", "GitHub URL", "Github link"],
+  "website": ["Website", "Portfolio", "Portfolio URL", "Personal website", "Personal site", "Blog", "Link to your work"],
+  "location": ["Location", "City", "Town", "Town/City", "Current location", "Where are you based?", "City, State", "Place of residence", "Current city"],
+  "current_company": ["Current company", "Current employer", "Employer", "Most recent employer", "Present company", "Company name"],
+  "current_title": ["Current title", "Current job title", "Job title", "Current role", "Position", "Most recent job title", "Designation"],
+  "school": ["School", "University", "College", "Institution", "School name", "Most recent school"],
+  "degree": ["Degree", "Highest degree", "Qualification", "Degree obtained", "Education level"],
+  "summary": ["Summary", "Professional summary", "About you", "Bio", "Short bio", "Tell us about yourself"],
+  "other": ["Referrer name", "Who referred you?", "Referrer's company", "Desired salary", "Expected salary", "Notice period",
+            "Earliest start date", "Pronouns", "Twitter", "Search", "Search jobs", "Promo code", "Coupon", "Middle name",
+            "Emergency contact name", "Reference name", "Reference phone", "Manager's name", "Address line 2", "Postal code",
+            "Zip code", "Date", "How did you hear about us?", "Additional information", "Cover letter", "Salary expectations",
+            "Years of experience", "Visa status", "Company you are applying to", "Recruiter name", "Hiring manager", "Leave this field blank"]
+}

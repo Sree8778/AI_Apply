@@ -136,3 +136,32 @@ submissions). Both run in the extension and in the engine.
 Repeated "Work Experience N" blocks follow the profile's order; a field that
 asks for the *current* company or title uses the job whose end date is
 "Present".
+
+## Learning from corrections
+
+When the candidate changes or clears a value EzMatch filled, or fills a
+field it left alone, the content script learns from it (real input only,
+never its own writes; nothing from password, ID, bank or card fields):
+
+- a label that wanted a profile attribute ("Best way to reach you" ->
+  email) is used on every site, ahead of the keyword rules
+- a cleared fill ("Referrer's company") is left empty from then on
+- a choice question's answer is reused everywhere; a typed answer only on
+  the same site, since "Why do you want to work here?" differs per company
+
+This is kept in `chrome.storage.local` (`ezmatch_learned_v1`); the widget's
+"Forget what EzMatch learned" link clears it. Label -> attribute corrections
+(no values) are queued and sent to the local backend's training set.
+`test_learning.py` corrects `widgets/learning_form.html` with real keyboard
+and mouse input and checks the next visit.
+
+The training set and classifier are in `backend/learning/` (run from `backend/`):
+
+    python -m learning stats     # fixtures, seed wordings, corrections received
+    python -m learning train     # leave-one-form-out evaluation, then retrain
+    python -m learning eval --gemini
+    python -m learning export    # incl. Gemini / Vertex AI tuning JSONL
+
+`/api/map-dom` asks the classifier first and Gemini only for the fields it
+is not sure of, so mapping also works without a Gemini key. Its threshold is
+the lowest that made no wrong fill on forms it never saw (never below 0.8).

@@ -736,7 +736,8 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     const profile = CANDIDATE_PROFILE.rawProfile;
     if (!profile) return;
     const defaults = profile.applicationDefaults || {};
-    const savedAnswers = profile.savedFieldAnswers || null;
+    // The profile's own saved answers win over ones learned from corrections.
+    const savedAnswers = { ...learnedChoiceAnswers(), ...(profile.savedFieldAnswers || {}) };
 
     findUnansweredRadioGroups().forEach((group) => {
       const optionLabels = group.map((r) => (r.labels && r.labels[0] ? r.labels[0].innerText : r.value || "").trim()).filter(Boolean);
@@ -1129,14 +1130,207 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
 
   // The whole fill, in the order the steps depend on each other.
   async function runFullFill() {
-    await fillFromApplicationDefaults();
-    attachResumeFiles();
-    scanAndFillAllFields();
-    await driveTypeaheads();
-    await mapFieldsWithAI();
-    await fillQuestionsWithAI();
-    return verifyFills();
+    await loadLearned();
+    fillRunning++;
+    try {
+      await fillFromApplicationDefaults();
+      attachResumeFiles();
+      scanAndFillAllFields();
+      await driveTypeaheads();
+      await mapFieldsWithAI();
+      await fillQuestionsWithAI();
+      return await verifyFills();
+    } finally {
+      fillRunning--;
+      flushCorrections();
+    }
   }
+
+  // ---------------------------------------------------------------------
+  // Learning from the candidate's own corrections
+  // ---------------------------------------------------------------------
+  // When the candidate changes or clears a value EzMatch filled, or fills a
+  // field EzMatch left alone, that is the best training signal there is.
+  //   mappings  label -> profile attribute ("Mobile" -> phone, or "other"
+  //             when they cleared what was put there). Used on every site,
+  //             ahead of the keyword rules.
+  //   answers   a choice question's chosen option (every site), or a short
+  //             typed answer (THIS site only: "Why do you want to work
+  //             here?" means a different answer per company).
+  // All of it stays in the extension's storage. The backend is sent only
+  // labels and attribute names (never a value) to build a training set
+  // for the field classifier; see backend/learning/.
+  const LEARNED_KEY = "ezmatch_learned_v1";
+  const CORRECTION_QUEUE_KEY = "ezmatch_corrections_queue_v1";
+  const MAX_QUEUED_CORRECTIONS = 500;
+  const NEVER_LEARN_RE = /password|passcode|\bssn\b|social security|national (id|insurance)|passport|aadhaa?r|\bpan\b|card number|credit|debit|\bcvv\b|\bcvc\b|iban|routing|account number|bank|captcha|signature|sign here|today'?s date|date of birth|birth ?date|\bdob\b|one.time|otp|verification code/i;
+  let LEARNED = { mappings: {}, answers: {} };
+  let learnedLoad = null;
+  let fillRunning = 0; // EzMatch's own writes: not the candidate's corrections
+  const LEARNED_SKIP = new WeakSet(); // fields the candidate wants left alone
+
+  function loadLearned() {
+    if (!learnedLoad) {
+      learnedLoad = storageGet(LEARNED_KEY).then((v) => {
+        if (v && typeof v === "object") LEARNED = { mappings: v.mappings || {}, answers: v.answers || {} };
+      });
+    }
+    return learnedLoad;
+  }
+  const saveLearned = () => storageSet(LEARNED_KEY, LEARNED);
+
+  function fieldLabelFor(el) {
+    return (getQuestionLabel(el) || el.getAttribute("aria-label") || el.placeholder || "").trim();
+  }
+  function radioGroupQuestion(radio) {
+    const root = radio.getRootNode();
+    const group = Array.from(root.querySelectorAll('input[type="radio"]')).filter((r) => r.name === radio.name);
+    const optionLabels = group.map((r) => (r.labels && r.labels[0] ? r.labels[0].innerText : r.value || "").trim()).filter(Boolean);
+    const container = radio.closest('[class*="field-entry"], [class*="fieldEntry"], [class*="form-field"], fieldset') || radio.closest("div");
+    return getGroupQuestionText(container, optionLabels);
+  }
+  function selectQuestion(sel) {
+    const allOptionTexts = Array.from(sel.options).map((o) => o.text.trim()).filter(Boolean);
+    return (sel.labels && sel.labels[0] && sel.labels[0].innerText.trim()) || getGroupQuestionText(sel, allOptionTexts);
+  }
+
+  // Which profile attribute a value is, if it is one.
+  function profileKeyForValue(value) {
+    const v = (value || "").trim();
+    if (!v) return null;
+    for (const [key, get] of Object.entries(FIELD_MAP_VALUES)) {
+      const p = get();
+      if (!p) continue;
+      if (looseText(p) === looseText(v)) return key;
+      if (key === "phone" && digitsOf(p).length >= 7 && digitsOf(v).length >= 7 && digitsOf(v).endsWith(digitsOf(p))) return key;
+    }
+    // A past employer or title is still "a company"/"a job title".
+    const same = (s) => s && looseText(s) === looseText(v);
+    if ((CANDIDATE_PROFILE.experience || []).some((e) => same(e.company))) return "current_company";
+    if ((CANDIDATE_PROFILE.experience || []).some((e) => same(e.title))) return "current_title";
+    return null;
+  }
+
+  async function queueCorrection(el, label, from, to) {
+    const queue = (await storageGet(CORRECTION_QUEUE_KEY)) || [];
+    queue.push({
+      label: label.slice(0, 200), type: (el.getAttribute("type") || el.tagName).toLowerCase().slice(0, 20),
+      name: (el.name || "").slice(0, 80), placeholder: (el.placeholder || "").slice(0, 80),
+      host: location.hostname, from: from || null, to, at: new Date().toISOString(),
+    });
+    await storageSet(CORRECTION_QUEUE_KEY, queue.slice(-MAX_QUEUED_CORRECTIONS));
+  }
+
+  function rememberMapping(el, label, key, fromKey) {
+    const norm = normalizeFieldLabel(label);
+    const prev = LEARNED.mappings[norm];
+    LEARNED.mappings[norm] = { key, n: prev && prev.key === key ? prev.n + 1 : 1, at: Date.now() };
+    saveLearned();
+    if (key !== fromKey) queueCorrection(el, label, fromKey, key);
+    console.log(`🎓 [EzMatch Engine] Learned: "${label.slice(0, 60)}" -> ${key}`);
+  }
+  function rememberAnswer(scopeKey, value, kind) {
+    LEARNED.answers[scopeKey] = { value: value.slice(0, 500), kind, at: Date.now() };
+    saveLearned();
+  }
+
+  function onCandidateChange(event) {
+    if (!event.isTrusted || fillRunning) return;
+    const el = event.target;
+    if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+    const type = (el.getAttribute("type") || "").toLowerCase();
+    if (["password", "file", "hidden", "checkbox", "date", "submit", "button"].includes(type)) return;
+    const intent = FILL_INTENTS.get(el);
+
+    if (type === "radio" || el.tagName === "SELECT") {
+      const question = type === "radio" ? radioGroupQuestion(el) : selectQuestion(el);
+      if (!question || NEVER_LEARN_RE.test(question) || isIdentityQuestion(question)) return;
+      const chosen = type === "radio"
+        ? (el.checked ? ((el.labels && el.labels[0] ? el.labels[0].innerText : el.value) || "").trim() : "")
+        : (el.selectedIndex > 0 ? el.options[el.selectedIndex].text.trim() : "");
+      if (!chosen) return;
+      if (intent && valueHolds(chosen, intent.expected, "choice")) return; // kept what EzMatch chose
+      rememberAnswer(normalizeQuestionLabel(question), chosen, "choice");
+      console.log(`🎓 [EzMatch Engine] Learned answer for "${question.slice(0, 60)}"`);
+      return;
+    }
+
+    const label = fieldLabelFor(el);
+    if (!label || label.length > 300 || NEVER_LEARN_RE.test(label) || HONEYPOT_RE.test(label)) return;
+    const value = (el.value || "").trim();
+    if (intent && value && valueHolds(value, intent.expected, intent.kind)) return; // kept what EzMatch put
+    const fromKey = intent ? profileKeyForValue(intent.expected) || "other" : null;
+    const key = profileKeyForValue(value);
+    if (key) return rememberMapping(el, label, key, fromKey);
+    if (!value) {
+      if (intent) rememberMapping(el, label, "other", fromKey); // cleared: leave it empty next time
+      return;
+    }
+    // Their own answer: not a profile value. Reused on this site only.
+    if (value.length <= 500) rememberAnswer(`${location.hostname}|${normalizeFieldLabel(label)}`, value, "text");
+    if (intent) rememberMapping(el, label, "other", fromKey);
+  }
+  document.addEventListener("change", onCandidateChange, true);
+  loadLearned();
+
+  // Learned choice answers, in the shape fillFromApplicationDefaults reads.
+  function learnedChoiceAnswers() {
+    const out = {};
+    for (const [q, a] of Object.entries(LEARNED.answers)) if (a.kind === "choice") out[q] = a.value;
+    return out;
+  }
+
+  // Called for each text field before the keyword rules: true when what
+  // was learned decided this field (filled, or deliberately left empty).
+  function applyLearned(el) {
+    if (el.tagName === "SELECT" || !isTextEntry(el) || (el.getAttribute("type") || "").toLowerCase() === "password") return false;
+    const label = fieldLabelFor(el);
+    if (!label || NEVER_LEARN_RE.test(label)) return false;
+    const norm = normalizeFieldLabel(label);
+    const answer = LEARNED.answers[`${location.hostname}|${norm}`];
+    const mapping = LEARNED.mappings[norm];
+    if (!answer && !mapping) return false;
+    if ((el.value || "").trim()) return true;
+    if (answer) {
+      setElementValue(el, answer.value);
+      return true;
+    }
+    if (mapping.key === "other") {
+      LEARNED_SKIP.add(el);
+      return true;
+    }
+    const value = FIELD_MAP_VALUES[mapping.key] && FIELD_MAP_VALUES[mapping.key]();
+    if (!value) return false;
+    setElementValue(el, value, mapping.key === "location" ? { skipBlur: true } : undefined);
+    return true;
+  }
+
+  // Sends queued corrections (labels and attribute names only) to the
+  // local backend's training set. Kept queued when it is not running.
+  async function flushCorrections() {
+    const queue = (await storageGet(CORRECTION_QUEUE_KEY)) || [];
+    if (!queue.length) return 0;
+    try {
+      const res = await fetch(`${BACKEND_BASE_URL}/api/learning/corrections`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ corrections: queue }),
+      });
+      if (!res.ok) return 0;
+      const sent = new Set(queue.map((c) => c.at + c.label));
+      const now = (await storageGet(CORRECTION_QUEUE_KEY)) || [];
+      await storageSet(CORRECTION_QUEUE_KEY, now.filter((c) => !sent.has(c.at + c.label)));
+      return queue.length;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  async function forgetLearned() {
+    LEARNED = { mappings: {}, answers: {} };
+    await saveLearned();
+    await storageSet(CORRECTION_QUEUE_KEY, []);
+  }
+
 
   // ---------------------------------------------------------------------
   // Multi-step applications (Workday, iCIMS, SmartRecruiters, ...)
@@ -1419,7 +1613,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     const selector = 'input:not([type]), input[type="text"], input[type="email"], input[type="tel"], input[type="url"], textarea';
     return Array.from(deepQueryAll(selector))
       .filter((el) => !el.disabled && !el.readOnly && !(el.value || "").trim())
-      .filter((el) => isRendered(el) && !EZMATCH_FILLED_ELEMENTS.has(el))
+      .filter((el) => isRendered(el) && !EZMATCH_FILLED_ELEMENTS.has(el) && !LEARNED_SKIP.has(el))
       .map((el) => ({
         el,
         label: (getQuestionLabel(el) || el.getAttribute("aria-label") || el.placeholder || "").trim(),
@@ -1430,7 +1624,8 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
 
   let aiMappingAttempted = false;
   async function mapFieldsWithAI() {
-    if (aiMappingAttempted || !CANDIDATE_PROFILE.apiKey) return 0;
+    // No Gemini key is fine: the backend's local classifier still answers.
+    if (aiMappingAttempted) return 0;
     const candidates = collectUnmappedFields();
     if (!candidates.length) return 0;
     aiMappingAttempted = true;
@@ -1451,13 +1646,20 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       try {
         const res = await fetch(`${BACKEND_BASE_URL}/api/map-dom`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Gemini-Key": CANDIDATE_PROFILE.apiKey },
+          headers: { "Content-Type": "application/json",
+                     ...(CANDIDATE_PROFILE.apiKey ? { "X-Gemini-Key": CANDIDATE_PROFILE.apiKey } : {}) },
           body: JSON.stringify({ fields }),
         });
         if (res.ok) {
-          const mappings = (await res.json()).mappings || {};
-          // Only cache a SUCCESSFUL answer; "other" is a real answer too.
-          unknown.forEach((c, i) => { siteCache[normalizeFieldLabel(c.label)] = mappings[`m${i}`] || "other"; });
+          const body = await res.json();
+          const mappings = body.mappings || {};
+          // Only cache a SUCCESSFUL answer; "other" is a real answer too. A
+          // partial answer (no Gemini key) says nothing about the fields it
+          // left out, so those are asked again next time.
+          unknown.forEach((c, i) => {
+            const key = mappings[`m${i}`];
+            if (key || !body.partial) siteCache[normalizeFieldLabel(c.label)] = key || "other";
+          });
           cache[host] = siteCache;
           await storageSet(FIELD_MAP_CACHE_KEY, cache);
         } else {
@@ -1490,7 +1692,7 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     const textCandidates = [];
     deepQueryAll('input[type="text"], input:not([type]), textarea').forEach((el) => {
       if (el.value && el.value.trim()) return;
-      if (el.disabled || el.readOnly) return;
+      if (el.disabled || el.readOnly || LEARNED_SKIP.has(el)) return;
       const label = getQuestionLabel(el);
       // Require a real question-shaped label (short labels are almost always
       // a mis-detected decorative/structural field, not an actual question,
@@ -1823,6 +2025,9 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
       // likely get flagged or silently rejected. Skip before any other
       // classification runs, regardless of what else the label matches.
       if (/for robots|bots only|leave.{0,10}blank|do not (enter|fill)|don't (enter|fill)/i.test(textKey)) return;
+
+      // What the candidate's own corrections taught comes before the rules.
+      if (applyLearned(el)) return;
 
       // First/Last/Full Name, Email, and Phone are all real, short-answer
       // ATS fields -- never a <textarea> on any real platform seen so far.
@@ -2319,6 +2524,9 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
         <button id="ezmatch-submit-btn" style="width: 100%; padding: 10px; font-size: 12px; font-weight: 700; background: #ffffff; color: #334155; border: 1px solid #cbd5e1; border-radius: 7px; cursor: pointer;">
           🚀 Submit Application
         </button>
+        <button id="ezmatch-forget-btn" title="EzMatch remembers the corrections you make to its fills and uses them next time. This clears them." style="width: 100%; padding: 4px; font-size: 11px; background: none; color: #64748b; border: none; text-decoration: underline; cursor: pointer;">
+          Forget what EzMatch learned from my corrections
+        </button>
       </div>
     `;
 
@@ -2340,6 +2548,12 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     };
     document.getElementById("ezmatch-autofill-btn").onclick = withProfile(() => runFullFill());
     document.getElementById("ezmatch-steps-btn").onclick = withProfile(() => advanceSteps());
+    document.getElementById("ezmatch-forget-btn").onclick = async () => {
+      if (!window.confirm("Forget every field mapping and answer EzMatch learned from your corrections?")) return;
+      await forgetLearned();
+      const el = document.getElementById("ezmatch-verify-status");
+      if (el) el.textContent = "Forgot what was learned from your corrections.";
+    };
     document.getElementById("ezmatch-submit-btn").onclick = function() {
       attemptRealSubmit();
     };
@@ -2802,6 +3016,9 @@ ${CANDIDATE_PROFILE.email} | ${CANDIDATE_PROFILE.phone}`;
     runFullFill: () => runFullFill(),
     advanceSteps: (maxSteps) => advanceSteps(maxSteps),
     goToNextStep: (timeoutMs) => goToNextStep(timeoutMs),
+    getLearned: () => loadLearned().then(() => JSON.parse(JSON.stringify(LEARNED))),
+    forgetLearned: () => forgetLearned(),
+    flushCorrections: () => flushCorrections(),
     getStepState: () => {
       const { next, final } = stepButtons();
       return { ...stepInfo(), hasNext: next.length > 0, hasFinal: final.length > 0,

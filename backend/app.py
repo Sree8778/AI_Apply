@@ -18,6 +18,8 @@ import huggingface_engine
 from auth import verify_request_user
 from job_discovery import search_seed_company_jobs
 import vault
+import learning
+from learning import corrections as learning_corrections
 app = Flask(__name__)
 CORS(app)  # Enable CORS for Chrome Extension and React Dashboard
 
@@ -94,19 +96,54 @@ def api_map_dom():
     # "fields" is the current shape (descriptions only, no candidate data);
     # "inputs" is accepted from older callers.
     fields = data.get('fields') or data.get('inputs') or []
-
-    if not api_key:
-        return jsonify({"error": "Gemini API Key is missing. Add it in settings."}), 400
     if not isinstance(fields, list):
         return jsonify({"error": "fields must be a list"}), 400
+    fields = [f for f in fields if isinstance(f, dict) and f.get('id')]
 
-    try:
-        mappings = map_fields_fallback(api_key, fields)
-        return jsonify({"mappings": mappings}), 200
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        import traceback; traceback.print_exc(); return jsonify({"error": str(e)}), 500
+    # The local classifier (trained on labelled forms and the candidate's
+    # corrections) answers what it is sure of; Gemini gets the rest. Without
+    # a key, only the classifier's answers come back, marked partial so the
+    # extension does not cache "other" for fields nobody looked at.
+    mappings, source = {}, {}
+    model = learning.load_model()
+    if model:
+        for f in fields:
+            key = model.confident(f)
+            if key:
+                mappings[f['id']] = key
+                source[f['id']] = "model"
+    rest = [f for f in fields if f['id'] not in mappings]
+    if rest and api_key:
+        try:
+            for fid, key in map_fields_fallback(api_key, rest).items():
+                mappings[fid] = key
+                source[fid] = "gemini"
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            if not mappings:
+                return jsonify({"error": str(e)}), 500
+    return jsonify({"mappings": mappings, "source": source,
+                    "partial": bool(rest) and not api_key}), 200
+
+
+@app.route('/api/learning/corrections', methods=['POST'])
+def api_learning_corrections():
+    """Corrections from the extension: labels and attribute names only."""
+    data = request.get_json(silent=True) or {}
+    records = data.get('corrections')
+    if not isinstance(records, list):
+        return jsonify({"error": "corrections must be a list"}), 400
+    return jsonify({"saved": learning_corrections.add_corrections(records)}), 200
+
+
+@app.route('/api/learning/stats', methods=['GET'])
+def api_learning_stats():
+    model = learning.load_model()
+    return jsonify({
+        "corrections": len(learning_corrections.load_corrections()),
+        "model": {"threshold": model.threshold, "meta": model.meta} if model else None,
+    }), 200
 
 @app.route('/api/generate-pdf', methods=['POST'])
 def api_generate_pdf():
