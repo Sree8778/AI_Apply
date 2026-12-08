@@ -1,7 +1,7 @@
 /**
- * components/ProfileEditor.jsx — RECOVERED from the live production bundle at
- * https://ai-apply-dashboard.web.app (no source map available). See
- * dashboard/src-recovered-from-live/RECOVERY_NOTES.md before merging into dashboard/src/.
+ * components/ProfileEditor.jsx -- recovered from the deployed production bundle
+ * (no source map existed); the recovery notes are in git history
+ * (dashboard/src-recovered-from-live/RECOVERY_NOTES.md).
  *
  * This is the tabbed "Personal Profile" editor (Personal / Summary / Experience /
  * Education / Skills / Projects / Languages) rendered from the App's "profile" tab.
