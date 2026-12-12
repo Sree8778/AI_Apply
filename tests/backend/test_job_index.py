@@ -266,6 +266,13 @@ class StoreTests(unittest.TestCase):
                                    description="Our embedded team ships hardware.")])
         self.assertEqual([h["title"] for h in self.store.search("c++ embedded")], ["Embedded C++ Engineer"])
 
+    def test_title_with_every_word_comes_first(self):
+        self.save([sources.posting(external_id="1", title="Software Asset Management Analyst", location="Remote",
+                                   description="Works with every software engineer. " * 20),
+                   sources.posting(external_id="2", title="Software Engineer", location="Remote")])
+        self.assertEqual([h["title"] for h in self.store.search("software engineer")],
+                         ["Software Engineer", "Software Asset Management Analyst"])
+
     def test_board_goes_after_repeated_not_found(self):
         for _ in range(2):
             self.assertEqual(self.store.board_failed(self.gh, "404", not_found=True), "error")
@@ -321,3 +328,22 @@ class PoliteHTTPTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeedTests(unittest.TestCase):
+    """The dashboard feed built on the index (backend/app.py)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import app
+        cls.app = app
+
+    def test_one_company_does_not_fill_the_page(self):
+        rows = [{"company": "Big", "title": f"Job {i}"} for i in range(10)] + [{"company": "Small", "title": "Only job"}]
+        page = self.app._spread_companies(rows, 4)
+        self.assertEqual([r["company"] for r in page], ["Big", "Big", "Small", "Big"])
+
+    def test_match_score_needs_skills(self):
+        self.assertIsNone(self.app._skill_match_score([], []))
+        self.assertEqual(self.app._skill_match_score(["python"], ["python", "go"]), 50)
+        self.assertEqual(self.app._skill_match_score(["a"] * 10, [str(i) for i in range(30)]), 100)

@@ -945,16 +945,44 @@ def _index_job_to_card(row, skills_list):
         "tags": [row["ats"], "apply"],
         "description": description[:600] + ("..." if len(description) > 600 else ""),
         "matchedSkills": matched,
-        "matchScore": min(98, 70 + 8 * len(matched)),
+        "matchScore": _skill_match_score(matched, skills_list),
     }
+
+
+def _skill_match_score(matched, skills_list):
+    """How many of the candidate's skills a posting mentions, as a percent.
+    None without skills: a score with nothing behind it would only mislead.
+    Ten matching skills count as a full match (no posting lists them all)."""
+    if not skills_list:
+        return None
+    return round(100 * len(matched) / min(len(skills_list), 10))
+
+
+# A big employer (NVIDIA lists 2,000+ jobs) would otherwise fill a whole page.
+MAX_PER_COMPANY_FIRST_PASS = 2
+
+
+def _spread_companies(rows, limit, per_company=MAX_PER_COMPANY_FIRST_PASS):
+    """Keeps search order, but at most `per_company` postings from one
+    company until every other company has had its turn."""
+    first, rest, seen = [], [], {}
+    for r in rows:
+        key = (r.get("company") or r.get("token") or "").lower()
+        seen[key] = seen.get(key, 0) + 1
+        (first if seen[key] <= per_company else rest).append(r)
+    return (first + rest)[:limit]
 
 
 def search_job_index(index, query, location="", skills="", remote=None, days=None, limit=30, offset=0):
     loc = (location or "").strip()
     if loc.lower() == "remote":  # the dashboard's default location means "remote jobs"
         loc, remote = "", True
+    # The first page draws from a wider pool so it can show many companies.
+    pool = limit * 5 if offset == 0 else limit
     rows = index.search(query, location=loc or None, remote=remote, posted_within_days=days,
-                        limit=limit, offset=offset)
+                        limit=pool, offset=offset)
+    if offset == 0:
+        rows = _spread_companies(rows, limit)
     skills_list = [s.strip().lower() for s in (skills or "").split(",") if s.strip()]
     return [_index_job_to_card(r, skills_list) for r in rows]
 

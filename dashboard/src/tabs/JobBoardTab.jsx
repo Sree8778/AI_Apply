@@ -45,6 +45,342 @@ export default function JobBoardTab({
       <div className="page-header">
         <div>
           <h1 className="page-title">{"Auto-Apply Feed"}</h1>
+      <div
+        className="glass-panel"
+        style={{
+          padding: "24px",
+          marginBottom: "24px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "16px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            gap: "12px",
+          }}
+        >
+          <input
+            type="text"
+            className="form-control"
+            placeholder={
+              personalizedSearch
+                ? "Search keywords (or leave empty to match your resume)..."
+                : "Search job titles or keywords (e.g. react, python, designer)..."
+            }
+            value={jobSearchQuery}
+            onChange={(D) => setJobSearchQuery(D.target.value)}
+            onKeyDown={(D) => D.key === "Enter" && searchJobs()}
+          />
+          <button
+            onClick={searchJobs}
+            className="btn btn-primary"
+            style={{
+              display: "flex",
+              gap: "6px",
+              alignItems: "center",
+            }}
+          >
+            <IconSearch size={16} />
+            {" Search"}
+          </button>
+        </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            paddingLeft: "4px",
+          }}
+        >
+          <input
+            type="checkbox"
+            id="personalized-search-toggle"
+            checked={personalizedSearch}
+            onChange={(D) => setPersonalizedSearch(D.target.checked)}
+            style={{
+              width: "16px",
+              height: "16px",
+              cursor: "pointer",
+            }}
+          />
+          <label
+            htmlFor="personalized-search-toggle"
+            style={{
+              fontSize: "13px",
+              color: "var(--text-main)",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+            }}
+          >
+            {"🎯 "}
+            <strong>{"Personalized Search:"}</strong>
+            {" Scrape and filter matching my resume skills, location ("}
+            {activeProfile?.personal?.location || "Remote"}
+            {"), and role ("}
+            {activeProfile?.work_history?.[0]?.role || "Developer"}
+            {")"}
+          </label>
+        </div>
+      </div>
+      {searchingJobs ? (
+        <div
+          style={{
+            padding: "60px",
+            textAlign: "center",
+            color: "var(--text-muted)",
+          }}
+        >
+          {"Searching company career pages..."}
+        </div>
+      ) : (
+        <div
+          className="grid-container"
+          style={{
+            gridTemplateColumns: "1fr",
+            gap: "16px",
+          }}
+        >
+          {groupJobResults(jobResults).map((group) => {
+            var W;
+            const D = group.primary;
+            const hasMultiplePostings = group.postings.length > 1;
+            const isExpanded = !!expandedJobGroupKeys[group.key];
+            return (
+              <div
+                className="glass-panel"
+                style={{
+                  padding: "20px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "14px",
+                }}
+                key={group.key}
+              >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "16px",
+                    alignItems: "center",
+                  }}
+                >
+                  {D.logo ? (
+                    <img
+                      src={D.logo}
+                      alt={D.company}
+                      style={{
+                        width: "48px",
+                        height: "48px",
+                        borderRadius: "8px",
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: "48px",
+                        height: "48px",
+                        borderRadius: "8px",
+                        background: "rgba(255,255,255,0.05)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: "18px",
+                        fontWeight: "bold",
+                      }}
+                    >
+                      {(W = D.company) == null ? void 0 : W[0]}
+                    </div>
+                  )}
+                  <div>
+                    <div
+                      style={{
+                        fontSize: "16px",
+                        fontWeight: "700",
+                        color: "var(--text-main)",
+                      }}
+                    >
+                      {D.title}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: "13px",
+                        color: "var(--text-muted)",
+                        marginTop: "2px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <strong>{D.company}</strong>
+                      <span>{"•"}</span>
+                      <span>{D.location}</span>
+                      <span>{"•"}</span>
+                      <span
+                        style={{
+                          background:
+                            D.source === "LinkedIn"
+                              ? "rgba(10, 102, 194, 0.15)"
+                              : "rgba(255, 98, 0, 0.15)",
+                          color:
+                            D.source === "LinkedIn"
+                              ? "#0a66c2"
+                              : "#ff6200",
+                          padding: "2px 6px",
+                          borderRadius: "4px",
+                          fontSize: "11px",
+                          fontWeight: "bold",
+                        }}
+                      >
+                        {D.source}
+                      </span>
+                      {D.matchScore && (
+                        <>
+                          <span>{"•"}</span>
+                          <span
+                            style={{
+                              color:
+                                D.matchScore > 85
+                                  ? "var(--success)"
+                                  : "var(--primary)",
+                              fontWeight: "bold",
+                              fontSize: "11px",
+                            }}
+                          >
+                            {"🎯 "}
+                            {D.matchScore}
+                            {"% Match"}
+                          </span>
+                        </>
+                      )}
+                      {hasMultiplePostings && (
+                        <>
+                          <span>{"•"}</span>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedJobGroupKeys((prev) => ({ ...prev, [group.key]: !prev[group.key] }))}
+                            style={{
+                              background: "rgba(167,139,250,0.15)",
+                              color: "#a78bfa",
+                              border: "1px solid rgba(167,139,250,0.3)",
+                              padding: "2px 8px",
+                              borderRadius: "10px",
+                              fontSize: "11px",
+                              fontWeight: "700",
+                              cursor: "pointer",
+                            }}
+                          >
+                            {`${group.postings.length} openings ${isExpanded ? "▲" : "▼"}`}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "6px",
+                        flexWrap: "wrap",
+                        marginTop: "8px",
+                      }}
+                    >
+                      {D.tags.slice(0, 4).map((le, Se) => (
+                        <span
+                          style={{
+                            fontSize: "10px",
+                            padding: "2px 8px",
+                            borderRadius: "4px",
+                            background: "rgba(255,255,255,0.04)",
+                            color: "var(--text-muted)",
+                          }}
+                          key={Se}
+                        >
+                          {le}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "12px",
+                  }}
+                >
+                  <a
+                    href={D.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-secondary"
+                    style={{
+                      padding: "8px 16px",
+                      fontSize: "12px",
+                    }}
+                  >
+                    {"View Job "}
+                    <IconExternalLink size={12} />
+                  </a>
+                  <button
+                    onClick={() => startLiveApplyBoard(D)}
+                    className="btn btn-primary"
+                    style={{
+                      padding: "8px 16px",
+                      fontSize: "12px",
+                      display: "flex",
+                      gap: "6px",
+                      alignItems: "center",
+                      background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
+                      fontWeight: "700"
+                    }}
+                  >
+                    <IconZap size={12} />
+                    {"⚡ Apply"}
+                  </button>
+                </div>
+              </div>
+              {hasMultiplePostings && isExpanded && (
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px", paddingTop: "4px", borderTop: "1px solid var(--border-color)" }}>
+                  {group.postings.map((posting, idx) => (
+                    <div
+                      key={posting.id || idx}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        background: "rgba(255,255,255,0.03)",
+                      }}
+                    >
+                      <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{posting.location}</span>
+                      <a
+                        href={posting.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-secondary"
+                        style={{ padding: "5px 12px", fontSize: "11.5px" }}
+                      >
+                        {"Apply"}
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Custom Job URL Input Bar with Side-by-Side Workspace Launcher */}
       <div style={{ background: "rgba(15, 23, 42, 0.8)", padding: "16px 20px", borderRadius: "10px", border: "1px solid rgba(56, 189, 248, 0.3)", marginTop: "16px", marginBottom: "24px" }}>
         <div style={{ fontSize: "13px", fontWeight: "700", color: "#38bdf8", marginBottom: "8px", display: "flex", alignItems: "center", gap: "8px" }}>
@@ -455,341 +791,6 @@ export default function JobBoardTab({
         )}
       </div>
 
-      <div
-        className="glass-panel"
-        style={{
-          padding: "24px",
-          marginBottom: "24px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "16px",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            gap: "12px",
-          }}
-        >
-          <input
-            type="text"
-            className="form-control"
-            placeholder={
-              personalizedSearch
-                ? "Search keywords (or leave empty to match your resume)..."
-                : "Search job titles or keywords (e.g. react, python, designer)..."
-            }
-            value={jobSearchQuery}
-            onChange={(D) => setJobSearchQuery(D.target.value)}
-            onKeyDown={(D) => D.key === "Enter" && searchJobs()}
-          />
-          <button
-            onClick={searchJobs}
-            className="btn btn-primary"
-            style={{
-              display: "flex",
-              gap: "6px",
-              alignItems: "center",
-            }}
-          >
-            <IconSearch size={16} />
-            {" Search"}
-          </button>
-        </div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            paddingLeft: "4px",
-          }}
-        >
-          <input
-            type="checkbox"
-            id="personalized-search-toggle"
-            checked={personalizedSearch}
-            onChange={(D) => setPersonalizedSearch(D.target.checked)}
-            style={{
-              width: "16px",
-              height: "16px",
-              cursor: "pointer",
-            }}
-          />
-          <label
-            htmlFor="personalized-search-toggle"
-            style={{
-              fontSize: "13px",
-              color: "var(--text-main)",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-            }}
-          >
-            {"🎯 "}
-            <strong>{"Personalized Search:"}</strong>
-            {" Scrape and filter matching my resume skills, location ("}
-            {activeProfile?.personal?.location || "Remote"}
-            {"), and role ("}
-            {activeProfile?.work_history?.[0]?.role || "Developer"}
-            {")"}
-          </label>
-        </div>
-      </div>
-      {searchingJobs ? (
-        <div
-          style={{
-            padding: "60px",
-            textAlign: "center",
-            color: "var(--text-muted)",
-          }}
-        >
-          {"Scraping live listings from LinkedIn and Indeed..."}
-        </div>
-      ) : (
-        <div
-          className="grid-container"
-          style={{
-            gridTemplateColumns: "1fr",
-            gap: "16px",
-          }}
-        >
-          {groupJobResults(jobResults).map((group) => {
-            var W;
-            const D = group.primary;
-            const hasMultiplePostings = group.postings.length > 1;
-            const isExpanded = !!expandedJobGroupKeys[group.key];
-            return (
-              <div
-                className="glass-panel"
-                style={{
-                  padding: "20px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "14px",
-                }}
-                key={group.key}
-              >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "16px",
-                    alignItems: "center",
-                  }}
-                >
-                  {D.logo ? (
-                    <img
-                      src={D.logo}
-                      alt={D.company}
-                      style={{
-                        width: "48px",
-                        height: "48px",
-                        borderRadius: "8px",
-                      }}
-                    />
-                  ) : (
-                    <div
-                      style={{
-                        width: "48px",
-                        height: "48px",
-                        borderRadius: "8px",
-                        background: "rgba(255,255,255,0.05)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontSize: "18px",
-                        fontWeight: "bold",
-                      }}
-                    >
-                      {(W = D.company) == null ? void 0 : W[0]}
-                    </div>
-                  )}
-                  <div>
-                    <div
-                      style={{
-                        fontSize: "16px",
-                        fontWeight: "700",
-                        color: "var(--text-main)",
-                      }}
-                    >
-                      {D.title}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "13px",
-                        color: "var(--text-muted)",
-                        marginTop: "2px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <strong>{D.company}</strong>
-                      <span>{"•"}</span>
-                      <span>{D.location}</span>
-                      <span>{"•"}</span>
-                      <span
-                        style={{
-                          background:
-                            D.source === "LinkedIn"
-                              ? "rgba(10, 102, 194, 0.15)"
-                              : "rgba(255, 98, 0, 0.15)",
-                          color:
-                            D.source === "LinkedIn"
-                              ? "#0a66c2"
-                              : "#ff6200",
-                          padding: "2px 6px",
-                          borderRadius: "4px",
-                          fontSize: "11px",
-                          fontWeight: "bold",
-                        }}
-                      >
-                        {D.source}
-                      </span>
-                      {D.matchScore && (
-                        <>
-                          <span>{"•"}</span>
-                          <span
-                            style={{
-                              color:
-                                D.matchScore > 85
-                                  ? "var(--success)"
-                                  : "var(--primary)",
-                              fontWeight: "bold",
-                              fontSize: "11px",
-                            }}
-                          >
-                            {"🎯 "}
-                            {D.matchScore}
-                            {"% Match"}
-                          </span>
-                        </>
-                      )}
-                      {hasMultiplePostings && (
-                        <>
-                          <span>{"•"}</span>
-                          <button
-                            type="button"
-                            onClick={() => setExpandedJobGroupKeys((prev) => ({ ...prev, [group.key]: !prev[group.key] }))}
-                            style={{
-                              background: "rgba(167,139,250,0.15)",
-                              color: "#a78bfa",
-                              border: "1px solid rgba(167,139,250,0.3)",
-                              padding: "2px 8px",
-                              borderRadius: "10px",
-                              fontSize: "11px",
-                              fontWeight: "700",
-                              cursor: "pointer",
-                            }}
-                          >
-                            {`${group.postings.length} openings ${isExpanded ? "▲" : "▼"}`}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "6px",
-                        flexWrap: "wrap",
-                        marginTop: "8px",
-                      }}
-                    >
-                      {D.tags.slice(0, 4).map((le, Se) => (
-                        <span
-                          style={{
-                            fontSize: "10px",
-                            padding: "2px 8px",
-                            borderRadius: "4px",
-                            background: "rgba(255,255,255,0.04)",
-                            color: "var(--text-muted)",
-                          }}
-                          key={Se}
-                        >
-                          {le}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "12px",
-                  }}
-                >
-                  <a
-                    href={D.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn btn-secondary"
-                    style={{
-                      padding: "8px 16px",
-                      fontSize: "12px",
-                    }}
-                  >
-                    {"View Job "}
-                    <IconExternalLink size={12} />
-                  </a>
-                  <button
-                    onClick={() => startLiveApplyBoard(D)}
-                    className="btn btn-primary"
-                    style={{
-                      padding: "8px 16px",
-                      fontSize: "12px",
-                      display: "flex",
-                      gap: "6px",
-                      alignItems: "center",
-                      background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
-                      fontWeight: "700"
-                    }}
-                  >
-                    <IconZap size={12} />
-                    {"⚡ Apply"}
-                  </button>
-                </div>
-              </div>
-              {hasMultiplePostings && isExpanded && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "6px", paddingTop: "4px", borderTop: "1px solid var(--border-color)" }}>
-                  {group.postings.map((posting, idx) => (
-                    <div
-                      key={posting.id || idx}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        padding: "8px 12px",
-                        borderRadius: "8px",
-                        background: "rgba(255,255,255,0.03)",
-                      }}
-                    >
-                      <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{posting.location}</span>
-                      <a
-                        href={posting.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-secondary"
-                        style={{ padding: "5px 12px", fontSize: "11.5px" }}
-                      >
-                        {"Apply"}
-                      </a>
-                    </div>
-                  ))}
-                </div>
-              )}
-              </div>
-            );
-          })}
-        </div>
-      )}
       {autoApplyingJobId && (
         <div
           style={{

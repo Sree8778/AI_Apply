@@ -242,6 +242,14 @@ class Store:
             joins += " JOIN hits h ON h.id = p.id"
             args.append(fts)
             score = "h.s"
+        # Postings whose TITLE has every search word come first: a long
+        # description repeating "software engineer" should not put a
+        # "Software Asset Management Analyst" above an actual engineer job.
+        title_words = [w for w in re.findall(r"[^\W_]+", (query or "").lower()) if len(w) >= 2][:6]
+        title_tier = "0"
+        if title_words:
+            title_tier = "CASE WHEN " + " AND ".join("instr(lower(p.title), ?) > 0" for _ in title_words) + " THEN 0 ELSE 1 END"
+            args.extend(title_words)
         if location:
             where.append("p.location LIKE ?")
             args.append(f"%{location}%")
@@ -258,13 +266,13 @@ class Store:
             args.append(f"-{int(posted_within_days)} days")
         # One row per dedupe_key (the same job on two boards), best match first.
         sql = (
-            f"SELECT p.*, b.ats, b.token, {score} AS score,"
+            f"SELECT p.*, b.ats, b.token, {score} AS score, {title_tier} AS title_tier,"
             f" ROW_NUMBER() OVER (PARTITION BY p.dedupe_key ORDER BY p.posted_at DESC, p.id) AS dup_rank"
             f" {joins} WHERE {' AND '.join(where)}"
         )
         rows = self.db.execute(
             f"{prefix}SELECT * FROM ({sql}) WHERE dup_rank = 1"
-            f" ORDER BY score, posted_at IS NULL, posted_at DESC, first_seen DESC LIMIT ? OFFSET ?",
+            f" ORDER BY title_tier, score, posted_at IS NULL, posted_at DESC, first_seen DESC LIMIT ? OFFSET ?",
             (*args, limit, offset),
         ).fetchall()
         out = []
@@ -272,6 +280,7 @@ class Store:
             d = dict(r)
             d.pop("dup_rank", None)
             d.pop("score", None)
+            d.pop("title_tier", None)
             d["remote"] = None if d["remote"] is None else bool(d["remote"])
             out.append(d)
         return out
